@@ -1,0 +1,11 @@
+dist/
+**/bin/
+**/obj/
+*.log
+*.sqlite*
+*.key
+*.jks
+*.env
+**/google-services.json
+**/service-account*.json
+

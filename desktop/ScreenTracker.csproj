@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<OutputType>WinExe</OutputType>
+<TargetFramework>net11.0-windows</TargetFramework>
+<UseWPF>true</UseWPF>
+<UseWindowsForms>true</UseWindowsForms>
+<Nullable>enable</Nullable>
+<ApplicationIcon>app.ico</ApplicationIcon>
+</PropertyGroup>
+<ItemGroup>
+<EmbeddedResource Include="app.ico" LogicalName="ScreenTracker.app.ico"/>
+<PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0"/>
+</ItemGroup>
+</Project>

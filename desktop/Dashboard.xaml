@@ -1,0 +1,225 @@
+<Window x:Class="Dashboard" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="ScreenTracker" Width="1140" Height="820" MinWidth="900" MinHeight="470" Background="{DynamicResource CanvasColor}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="20" WindowStartupLocation="CenterScreen">
+<Window.Resources>
+<Style TargetType="PasswordBox"><Setter Property="FontSize" Value="20"/></Style>
+<Style TargetType="Button"><Setter Property="FontSize" Value="20"/>
+ <Setter Property="Background" Value="{DynamicResource Tint}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+ <Setter Property="Padding" Value="14,9"/><Setter Property="Margin" Value="2"/><Setter Property="Cursor" Value="Hand"/>
+ <Setter Property="FontWeight" Value="SemiBold"/>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+ <Border x:Name="Surface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="9">
+ <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border>
+ <ControlTemplate.Triggers>
+ <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".78"/></Trigger>
+ <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".62"/></Trigger>
+ <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".5"/></Trigger>
+ </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="#126452"/><Setter Property="Foreground" Value="White"/></Style>
+<Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+<Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Background" Value="{DynamicResource SurfaceColor}"/><Setter Property="Padding" Value="14,13"/>
+<Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Tint}"/></Trigger></Style.Triggers>
+</Style>
+<Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{DynamicResource SurfaceColor}"/><Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="24"/><Setter Property="Margin" Value="0,0,0,16"/></Style>
+<Style x:Key="Heading" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="25"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+<Style x:Key="Note" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,6,0,10"/></Style>
+<Style TargetType="CheckBox"><Setter Property="FontSize" Value="20"/>
+ <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+ <Setter Property="Cursor" Value="Hand"/>
+ <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+ <DockPanel Background="Transparent">
+ <Border x:Name="Box" Width="23" Height="23" Margin="0,0,12,0" CornerRadius="7" Background="{DynamicResource CanvasColor}" BorderBrush="{DynamicResource Muted}" BorderThickness="1.5">
+ <Path x:Name="Tick" Visibility="Hidden" Data="M 1,7 L 5,11 L 14,2" Stroke="White" StrokeThickness="2.3" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+ </Border>
+ <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+ </DockPanel>
+ <ControlTemplate.Triggers>
+ <Trigger Property="IsChecked" Value="True">
+ <Setter TargetName="Box" Property="Background" Value="#128365"/>
+ <Setter TargetName="Box" Property="BorderBrush" Value="#128365"/>
+ <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+ </Trigger>
+ <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+ <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+ </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style TargetType="TextBox"><Setter Property="FontSize" Value="20"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource CanvasColor}"/><Setter Property="Padding" Value="9"/><Setter Property="Margin" Value="0,5,0,15"/><Setter Property="BorderBrush" Value="#AFCBC2"/></Style>
+<Style x:Key="TimeField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+<Setter Property="Width" Value="86"/><Setter Property="Height" Value="52"/>
+<Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="23"/>
+<Setter Property="TextAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+<Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+<Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+<Border x:Name="Field" CornerRadius="11" Background="{DynamicResource Tint}" BorderBrush="{DynamicResource Track}" BorderThickness="2" Padding="6,2">
+<ScrollViewer x:Name="PART_ContentHost" HorizontalScrollBarVisibility="Hidden" VerticalAlignment="Center"/></Border>
+<ControlTemplate.Triggers>
+<Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Muted}"/></Trigger>
+<Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+<Trigger Property="IsEnabled" Value="False"><Setter TargetName="Field" Property="Opacity" Value=".5"/></Trigger>
+</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+</Style>
+</Window.Resources>
+<Grid x:Name="Panel">
+<Grid.ColumnDefinitions><ColumnDefinition Width="268"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<Border Background="{DynamicResource SurfaceColor}" BorderBrush="{DynamicResource Track}" BorderThickness="0,0,1,0" Padding="13,24,13,16">
+<DockPanel>
+<StackPanel DockPanel.Dock="Bottom" Margin="10,0">
+<Button x:Name="ThemeButton" Click="SwitchTheme" Margin="0,0,0,18" ToolTip="Switch light and dark modes"/>
+<TextBlock x:Name="Tracking" FontWeight="SemiBold" Foreground="{DynamicResource Accent}">●  Tracking</TextBlock>
+<TextBlock x:Name="Identity" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+</StackPanel>
+<StackPanel>
+<StackPanel Orientation="Horizontal" Margin="7,2,0,34"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="27" VerticalAlignment="Center" Foreground="#128365" Text="&#xE9D9;"/><TextBlock FontSize="23" Margin="7,0,0,0" FontWeight="Bold">ScreenTracker</TextBlock></StackPanel>
+<StackPanel x:Name="Navigation">
+<Button Style="{StaticResource Nav}" Tag="Dashboard" Click="Navigate" AutomationProperties.Name="Dashboard"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,13,0" Text="&#xE80F;"/><TextBlock>Dashboard</TextBlock></StackPanel></Button>
+<Button Style="{StaticResource Nav}" Tag="Break reminders" Click="Navigate" AutomationProperties.Name="Break reminders"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,13,0" Text="&#xEA8F;"/><TextBlock FontSize="19">Break reminders</TextBlock></StackPanel></Button>
+<Button Style="{StaticResource Nav}" Tag="Profile" Click="Navigate" AutomationProperties.Name="Profile"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,13,0" Text="&#xE77B;"/><TextBlock>Profile</TextBlock></StackPanel></Button>
+<Button Style="{StaticResource Nav}" Tag="Settings" Click="Navigate" AutomationProperties.Name="Settings"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,13,0" Text="&#xE713;"/><TextBlock>Settings</TextBlock></StackPanel></Button>
+<Button Style="{StaticResource Nav}" Tag="About" Click="Navigate" AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,13,0" Text="&#xE946;"/><TextBlock>About</TextBlock></StackPanel></Button>
+</StackPanel></StackPanel>
+</DockPanel></Border>
+<DockPanel Grid.Column="1" Margin="26,22,20,0">
+<DockPanel DockPanel.Dock="Top" Margin="0,0,26,20">
+<Button x:Name="AccountButton" DockPanel.Dock="Right" Click="AccountClick" Style="{StaticResource Primary}">Sign in</Button>
+<TextBlock x:Name="TitleText" FontSize="35" FontWeight="Bold" VerticalAlignment="Center">Dashboard</TextBlock>
+</DockPanel>
+<ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Padding="0">
+<Grid Margin="0,0,26,20">
+<StackPanel x:Name="Overview">
+<Border x:Name="Alert" Visibility="Collapsed" Background="{DynamicResource Tint}" Padding="16" CornerRadius="14" Margin="0,0,0,16">
+<DockPanel><Button DockPanel.Dock="Right" Click="Dismiss">Dismiss</Button>
+<TextBlock x:Name="AlertText" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/></DockPanel></Border>
+<DockPanel Margin="0,0,0,16">
+<Grid DockPanel.Dock="Right" VerticalAlignment="Center">
+<Button x:Name="Span" Click="OpenRange" Width="176" MinHeight="50" Padding="16,8" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Time range">
+<DockPanel><TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" FontSize="17" VerticalAlignment="Center"/><TextBlock x:Name="RangeText" Text="Day"/></DockPanel>
+</Button>
+<Popup x:Name="RangePopup" PlacementTarget="{Binding ElementName=Span}" Placement="Bottom" VerticalOffset="5" AllowsTransparency="True" StaysOpen="False" PreviewKeyDown="RangeKey">
+<Border x:Name="RangeMenu" Width="176" Background="{DynamicResource MenuFill}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="13" Padding="6">
+<StackPanel x:Name="Periods" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+<Button Click="PickRange" Tag="1">Day</Button>
+<Button Click="PickRange" Tag="7">7 days</Button>
+<Button Click="PickRange" Tag="30">30 days</Button>
+</StackPanel></Border></Popup></Grid>
+<Button ToolTip="Previous day" Click="Prev">‹</Button><Button ToolTip="Next day" Click="Next">›</Button><Button Click="Today">Today</Button>
+<TextBlock x:Name="DateLabel" TextWrapping="Wrap" Margin="10,0" VerticalAlignment="Center"/>
+</DockPanel>
+<Border Background="#123F39" CornerRadius="24" Padding="26"><StackPanel>
+<TextBlock Foreground="#9FE7CD" FontSize="19" FontWeight="SemiBold">THIS PC   /   SCREEN TIME</TextBlock>
+<TextBlock x:Name="Total" Foreground="White" FontSize="52" FontWeight="Bold"/>
+<TextBlock x:Name="Active" TextTrimming="CharacterEllipsis" Foreground="#CDF3E4"/>
+</StackPanel></Border>
+<DockPanel Margin="0,12"><TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock Style="{StaticResource Heading}">App time breakdown</TextBlock>
+<TextBlock Style="{StaticResource Note}">Share of combined app time, including overlap</TextBlock>
+<Grid x:Name="Breakdown" Height="30" Margin="0,6,0,4" Background="{DynamicResource Track}" SizeChanged="RoundBar"/>
+<WrapPanel x:Name="Legend"/>
+</StackPanel></Border>
+<Border Background="{DynamicResource SurfaceColor}" CornerRadius="18" Padding="22"><StackPanel>
+<DockPanel><Button DockPanel.Dock="Right" Click="Navigate" Tag="Break reminders">Break reminders</Button><TextBlock FontSize="26" VerticalAlignment="Center" FontWeight="SemiBold">Applications</TextBlock></DockPanel><TextBlock Style="{StaticResource Note}">Overlapping apps each count time. The total counts each second once.</TextBlock>
+<StackPanel x:Name="Apps"/>
+</StackPanel></Border>
+
+</StackPanel>
+<StackPanel x:Name="AccountPage" Visibility="Collapsed">
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock x:Name="Profile" Style="{StaticResource Heading}"/>
+<TextBlock x:Name="ProfileNote" Style="{StaticResource Note}"/>
+<StackPanel x:Name="Guest" Orientation="Horizontal">
+<Button Click="AccountClick" Style="{StaticResource Primary}">Sign in</Button>
+<Button Click="SwitchMode" Tag="register">Create account</Button>
+</StackPanel>
+<Button x:Name="Logout" Click="SignOut" HorizontalAlignment="Left">Sign out</Button>
+<TextBlock x:Name="AccountMessage" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"/>
+</StackPanel></Border>
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock Style="{StaticResource Heading}">This computer</TextBlock>
+<TextBlock x:Name="DeviceName" Margin="0,10,0,0"/>
+<TextBlock x:Name="SyncInfo" Style="{StaticResource Note}"/>
+<TextBlock x:Name="ServerInfo" TextWrapping="Wrap"/>
+</StackPanel></Border>
+</StackPanel>
+<Border x:Name="Login" Style="{StaticResource Card}" MaxWidth="490" VerticalAlignment="Top" Visibility="Collapsed">
+<StackPanel>
+<TextBlock x:Name="AuthIntro" Style="{StaticResource Heading}"/>
+<TextBlock x:Name="Endpoint" Style="{StaticResource Note}"/>
+<TextBlock>Email address</TextBlock><TextBox x:Name="Email" AutomationProperties.Name="Email address"/>
+<TextBlock>Password</TextBlock><PasswordBox Background="{DynamicResource CanvasColor}" Foreground="{DynamicResource Ink}" x:Name="Password" AutomationProperties.Name="Password" Padding="9" Margin="0,5,0,6" BorderBrush="#AFCBC2"/>
+<TextBlock x:Name="Hint" Style="{StaticResource Note}">Use at least 10 characters.</TextBlock>
+<CheckBox x:Name="Include" Margin="0,12,0,3"><TextBlock TextWrapping="Wrap">Move my local history into this account</TextBlock></CheckBox>
+<TextBlock Style="{StaticResource Note}">Leave unchecked to keep local history separate.</TextBlock>
+<TextBlock x:Name="Error" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+<Button x:Name="Submit" Click="Auth" Style="{StaticResource Primary}" IsDefault="True"/>
+<Button x:Name="Alternative" Click="SwitchMode" Background="{DynamicResource SurfaceColor}"/>
+<Button Click="Navigate" Tag="Settings" Background="{DynamicResource SurfaceColor}">Change server in Settings</Button>
+</StackPanel></Border>
+<StackPanel x:Name="ReminderPage" Visibility="Collapsed">
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock Style="{StaticResource Heading}">Daily limits</TextBlock>
+<TextBlock Style="{StaticResource Note}">Get a Windows notification once per app each day. Time adds up across sessions and resets at midnight. Reminders never close an app.</TextBlock>
+<TextBlock>Application</TextBlock>
+<Button x:Name="Picker" Click="OpenPicker" HorizontalContentAlignment="Stretch" Margin="0,6,0,4" Padding="15,13" AutomationProperties.Name="Choose application">
+ <DockPanel><TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" VerticalAlignment="Center"/><TextBlock x:Name="SelectedName" TextTrimming="CharacterEllipsis"/></DockPanel>
+</Button>
+<Popup x:Name="Choices" PlacementTarget="{Binding ElementName=Picker}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="4" Opened="FocusSearch">
+<Border Width="{Binding ActualWidth,ElementName=Picker}" Background="{DynamicResource SurfaceColor}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="12" Padding="10">
+<StackPanel>
+<TextBox x:Name="SearchApp" TextChanged="FilterApps" KeyDown="SearchKey" AutomationProperties.Name="Search applications" Margin="0,0,0,6"/>
+<ListBox x:Name="TargetApp" Height="270" Background="{DynamicResource SurfaceColor}" Foreground="{DynamicResource Ink}" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyDown="SearchKey" AutomationProperties.Name="Applications">
+<ListBox.ItemContainerStyle>
+<Style TargetType="ListBoxItem"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+<Border x:Name="Option" Padding="10,8" CornerRadius="7" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="PickApp">
+<DockPanel><TextBlock DockPanel.Dock="Right" FontSize="17" Foreground="{DynamicResource Muted}" Text="{Binding Detail}" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"/><TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/></DockPanel>
+</Border>
+<ControlTemplate.Triggers>
+<Trigger Property="IsSelected" Value="True"><Setter TargetName="Option" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
+<Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Option" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
+</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+</ListBox.ItemContainerStyle></ListBox>
+<TextBlock x:Name="Matches" Foreground="{DynamicResource Muted}" FontSize="18" Margin="8,5"/>
+</StackPanel></Border></Popup>
+<DockPanel><Button DockPanel.Dock="Right" Click="BrowseApp">Browse for .exe</Button><TextBlock x:Name="CatalogStatus" FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></DockPanel>
+<TextBlock x:Name="RuleInfo" Style="{StaticResource Note}"/>
+<CheckBox x:Name="EnabledReminder" Margin="0,2,0,12">Notify me after</CheckBox>
+<WrapPanel IsEnabled="{Binding IsChecked,ElementName=EnabledReminder}">
+<TextBox x:Name="Hours" Style="{StaticResource TimeField}" MaxLength="2" AutomationProperties.Name="Hours"/>
+<TextBlock Margin="10,17,22,0">hours</TextBlock>
+<TextBox x:Name="Minutes" Style="{StaticResource TimeField}" MaxLength="2" AutomationProperties.Name="Minutes"/>
+<TextBlock Margin="10,17,0,0">minutes</TextBlock>
+</WrapPanel>
+<WrapPanel><Button x:Name="SaveReminder" Click="SaveLimit" Style="{StaticResource Primary}">Save reminder</Button>
+<Button x:Name="ResetReminder" Click="ResetLimit">Use default</Button>
+</WrapPanel>
+<TextBlock x:Name="ReminderResult" Style="{StaticResource Note}"/>
+</StackPanel></Border>
+</StackPanel>
+<StackPanel x:Name="Preferences" Visibility="Collapsed">
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock Style="{StaticResource Heading}">Startup and tracking</TextBlock>
+<CheckBox x:Name="Startup" Click="StartToggle" Margin="0,16,0,6">Start in the tray when I sign in to Windows</CheckBox>
+<TextBlock Style="{StaticResource Note}">Closing the dashboard keeps tracking in the system tray. Right-click the tray icon to exit.</TextBlock>
+
+</StackPanel></Border>
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock Style="{StaticResource Heading}">Account server</TextBlock>
+<TextBlock x:Name="ServerNote" Style="{StaticResource Note}"/>
+<TextBlock>API address</TextBlock><TextBox x:Name="Url" AutomationProperties.Name="API address"/>
+<Button HorizontalAlignment="Left" x:Name="Save" Style="{StaticResource Primary}" Click="SaveServer">Save address</Button>
+<TextBlock x:Name="Saved" Style="{StaticResource Note}"/>
+</StackPanel></Border>
+</StackPanel>
+<StackPanel x:Name="AboutPage" Visibility="Collapsed">
+<Border Style="{StaticResource Card}" Background="#123F39"><StackPanel>
+<TextBlock Foreground="White" FontWeight="Bold" FontSize="30">ScreenTracker</TextBlock>
+<TextBlock x:Name="VersionLabel" Foreground="#BEEBD9" Margin="0,6,0,0"/>
+</StackPanel></Border>
+<Border Style="{StaticResource Card}"><StackPanel>
+<TextBlock Style="{StaticResource Heading}">How time is counted</TextBlock>
+<TextBlock Style="{StaticResource Note}">Every open app counts, even behind another window. Minimize or close all windows of an app to stop its timer. Multiple windows of one app count once. Tracking continues during inactivity while Windows is awake.</TextBlock>
+<TextBlock Style="{StaticResource Heading}" Margin="0,10,0,0">Data and privacy</TextBlock>
+<TextBlock Style="{StaticResource Note}">ScreenTracker stores app names, dates and durations on this PC. It does not record window titles, keystrokes or screenshots. When signed in, it sends usage and a device identifier to your account server about every 30 seconds. Offline records wait for reconnection.</TextBlock>
+<TextBlock Text="Local data folder" FontWeight="SemiBold"/><TextBox x:Name="DataFolder" IsReadOnly="True" TextWrapping="Wrap"/>
+</StackPanel></Border>
+</StackPanel>
+</Grid></ScrollViewer></DockPanel></Grid></Window>
