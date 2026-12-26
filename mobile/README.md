@@ -1,17 +1,14 @@
-# screentracker
+# ScreenTracker for Android
 
-A new Flutter project.
+The Flutter app displays Windows usage by app and date, caches the latest report and supports optional break reminders. Use the same HTTPS server and account on both devices.
 
-## Getting Started
+Run these commands from this directory with Flutter and the Android SDK installed.
 
-This project is a starting point for a Flutter application.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The default build uses a development signing key. Configure your own signing key before distributing a production build. See the [project guide](../README.md) for hosting and Windows setup.

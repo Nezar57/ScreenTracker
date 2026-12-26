@@ -1,17 +1,23 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-if(OpenWindows.AppName("explorer","Progman")!=null || OpenWindows.AppName("Explorer","CabinetWClass")!="File Explorer" ||
+if(OpenWindows.AppName("ScreenTracker","WPF")!=null || OpenWindows.AppName("explorer","Progman")!=null || OpenWindows.AppName("Explorer","CabinetWClass")!="File Explorer" ||
    OpenWindows.AppName("ApplicationFrameHost","ApplicationFrameWindow")!=null) throw new Exception("Shell filtering failed");
 Console.WriteLine("PASS File Explorer and host filters");
 var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
 Directory.CreateDirectory(path);
 const string day="2026-12-23";
 var reminderFile=path+"/reminders";
-string[] running={"game","browser","muted"};
+string[] running={"game","browser","muted","long"};
 using(var reminders=new Store(reminderFile)){
+ using var program=System.Diagnostics.Process.GetCurrentProcess();
+ var automatic="@"+program.ProcessName;
+ reminders.SetLimit(automatic,180);
+ reminders.ResolveRule(program.ProcessName,program);
+ if(reminders.Limit(program.ProcessName)!=180 || reminders.Customized(automatic))throw new Exception("Automatic executable match");
  reminders.SetLimit("game",60);
  reminders.SetLimit("muted",0);
- for(int i=0;i<59;i++)reminders.Sample(running,day,60);
+ reminders.SetLimit("long",180);
+ for(int i=0;i<49;i++)reminders.Sample(running,day,60);
  reminders.Sample(running,day,59);
  if(reminders.Due(running,day).Count!=0)throw new Exception("Early reminder");
  reminders.Sample(running,day,1);
@@ -19,8 +25,11 @@ using(var reminders=new Store(reminderFile)){
 }
 using(var reminders=new Store(reminderFile)){
  if(reminders.Limit("game")!=60||reminders.Due(running,day).Count!=0)throw new Exception("Restart duplicate");
- for(int i=0;i<60;i++)reminders.Sample(running,day,60);
- if(!reminders.Due(running,day).SequenceEqual(new[]{"browser"}))throw new Exception("Default reminder");
+ for(int m=51;m<=120;m++){
+    reminders.Sample(running,day,60);
+    var expected=m==110?"browser":m==120?"game,browser":m>=60&&m%15==0?"game":"";
+    if(string.Join(",",reminders.Due(running,day))!=expected)throw new Exception($"Wrong alert at {m}");
+ }
  reminders.SetLimit("game",1);
  reminders.Sample(running,"2026-12-24",60);
  if(!reminders.Due(running,"2026-12-24").SequenceEqual(new[]{"game"}))throw new Exception("New day");

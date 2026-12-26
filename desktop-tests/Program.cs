@@ -48,6 +48,14 @@ class Test
          throw new Exception("Range width or right margin failed");
  }
  Console.WriteLine("PASS time range and scrollbar clearance");
+ Click(range);Click((Button)Find<StackPanel>("Periods").Children[3]);
+ Find<DatePicker>("FromDate").SelectedDate=new DateTime(2024,2,28);
+ Find<DatePicker>("ToDate").SelectedDate=new DateTime(2024,3,1);
+ Click(Find<Button>("ApplyDatesButton"));
+ if(Find<TextBlock>("RangeText").Text!="Custom"||!Find<TextBlock>("DateLabel").Text.Contains("2024"))throw new Exception("Custom range failed");
+ Click(Find<Button>("TodayButton"));
+ if(Find<TextBlock>("RangeText").Text!="Day")throw new Exception("Today reset failed");
+ Console.WriteLine("PASS custom dates and Today");
  var iconMethod=typeof(Dashboard).Assembly.GetType("AppIcons").GetMethod("View");
  foreach(var key in new[]{"File Explorer","ChatGPT","msedge"}){
      var img=(Image)iconMethod.Invoke(null,new object[]{key});

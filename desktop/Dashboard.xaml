@@ -100,10 +100,26 @@
 <Button Click="PickRange" Tag="1">Day</Button>
 <Button Click="PickRange" Tag="7">7 days</Button>
 <Button Click="PickRange" Tag="30">30 days</Button>
+<Button Click="PickRange" Tag="0">Custom…</Button>
 </StackPanel></Border></Popup></Grid>
-<Button ToolTip="Previous day" Click="Prev">‹</Button><Button ToolTip="Next day" Click="Next">›</Button><Button Click="Today">Today</Button>
+<Button DockPanel.Dock="Right" x:Name="TodayButton" Click="Today" Margin="4,2,8,2">Today</Button>
+<Button ToolTip="Previous day" Click="Prev">‹</Button><Button ToolTip="Next day" Click="Next">›</Button>
 <TextBlock x:Name="DateLabel" TextWrapping="Wrap" Margin="10,0" VerticalAlignment="Center"/>
 </DockPanel>
+<Border x:Name="DateEditor" Style="{StaticResource Card}" Visibility="Collapsed">
+<StackPanel>
+<TextBlock FontWeight="SemiBold">Custom dates</TextBlock>
+<TextBlock Style="{StaticResource Note}">Choose a day or add an end date for a range.</TextBlock>
+<WrapPanel>
+<StackPanel Margin="0,0,12,10"><TextBlock>Start date</TextBlock>
+<DatePicker x:Name="FromDate" Width="200" AutomationProperties.Name="Start date"/></StackPanel>
+<StackPanel Margin="0,0,12,10"><TextBlock>End (optional)</TextBlock>
+<DatePicker x:Name="ToDate" Width="200" AutomationProperties.Name="End date"/></StackPanel>
+</WrapPanel>
+<TextBlock x:Name="DateError" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"/>
+<WrapPanel HorizontalAlignment="Right"><Button Click="CancelDates">Cancel</Button>
+<Button x:Name="ApplyDatesButton" Click="ApplyDates" Style="{StaticResource Primary}">Apply</Button></WrapPanel>
+</StackPanel></Border>
 <Border Background="#123F39" CornerRadius="24" Padding="26"><StackPanel>
 <TextBlock Foreground="#9FE7CD" FontSize="19" FontWeight="SemiBold">THIS PC   /   SCREEN TIME</TextBlock>
 <TextBlock x:Name="Total" Foreground="White" FontSize="52" FontWeight="Bold"/>
@@ -157,7 +173,7 @@
 <StackPanel x:Name="ReminderPage" Visibility="Collapsed">
 <Border Style="{StaticResource Card}"><StackPanel>
 <TextBlock Style="{StaticResource Heading}">Daily limits</TextBlock>
-<TextBlock Style="{StaticResource Note}">Get a Windows notification once per app each day. Time adds up across sessions and resets at midnight. Reminders never close an app.</TextBlock>
+<TextBlock Style="{StaticResource Note}">Get a warning 10 minutes before your limit, an alert at the limit and a reminder every 15 minutes of further use. Custom limits replace the default. Daily time resets at midnight.</TextBlock>
 <TextBlock>Application</TextBlock>
 <Button x:Name="Picker" Click="OpenPicker" HorizontalContentAlignment="Stretch" Margin="0,6,0,4" Padding="15,13" AutomationProperties.Name="Choose application">
  <DockPanel><TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" Text="&#xE70D;" VerticalAlignment="Center"/><TextBlock x:Name="SelectedName" TextTrimming="CharacterEllipsis"/></DockPanel>
@@ -179,7 +195,7 @@
 </ListBox.ItemContainerStyle></ListBox>
 <TextBlock x:Name="Matches" Foreground="{DynamicResource Muted}" FontSize="18" Margin="8,5"/>
 </StackPanel></Border></Popup>
-<DockPanel><Button DockPanel.Dock="Right" Click="BrowseApp">Browse for .exe</Button><TextBlock x:Name="CatalogStatus" FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></DockPanel>
+<DockPanel><TextBlock x:Name="CatalogStatus" FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></DockPanel>
 <TextBlock x:Name="RuleInfo" Style="{StaticResource Note}"/>
 <CheckBox x:Name="EnabledReminder" Margin="0,2,0,12">Notify me after</CheckBox>
 <WrapPanel IsEnabled="{Binding IsChecked,ElementName=EnabledReminder}">

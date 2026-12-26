@@ -45,20 +45,24 @@ Future<void> checkAlerts(Api api, String key, Report report, String day) async {
   }
   final rules = await readRules(key);
   final state = jsonDecode(await storage.read(key: 'sent$key') ?? '{}');
-  final sent = state['date'] == day
-      ? List<String>.from(state['apps'])
-      : <String>[];
+  final sent = state['date'] == day && state['apps'] is Map
+      ? Map<String, String>.from(state['apps'])
+      : <String, String>{};
   for (final entry in report.apps.entries) {
     final name = entry.key;
-    if (sent.contains(name)) continue;
     final text = reminder(name, entry.value, rules);
-    if (text == null) continue;
+    if (text == null || sent[name] == text) continue;
+    final delta = entry.value - (rules[name] ?? rules[''] ?? 120) * 60;
     final session = jsonDecode(await storage.read(key: 'session') ?? 'null');
     if (session == null || session[2] != api.token) return;
     await initAlerts();
     await alerts.show(
       id: name.codeUnits.fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff),
-      title: rules.containsKey(name)
+      title: delta < 0
+          ? '10-minute warning'
+          : delta >= 900
+          ? 'Break reminder'
+          : rules.containsKey(name)
           ? 'Daily app limit reached'
           : 'Time for a break',
       body: text,
@@ -68,11 +72,10 @@ Future<void> checkAlerts(Api api, String key, Report report, String day) async {
           'PC break reminders',
           importance: Importance.high,
           priority: Priority.high,
-          onlyAlertOnce: true,
         ),
       ),
     );
-    sent.add(name);
+    sent[name] = text;
     await storage.write(
       key: 'sent$key',
       value: jsonEncode({'date': day, 'apps': sent}),

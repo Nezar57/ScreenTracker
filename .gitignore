@@ -9,3 +9,10 @@ dist/
 **/google-services.json
 **/service-account*.json
 
+st-private-db.php
+*.keystore
+*.pfx
+*.pem
+*.env.*
+*.sql.gz
+*.db

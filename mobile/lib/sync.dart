@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 const endpoint = 'https://nextsteppt.online/screentracker/index.php';
-const appVersion = '1.1.0';
+const appVersion = '1.2.0';
 
 String dateKey(DateTime d) => d.toIso8601String().split('T').first;
 
@@ -67,6 +67,7 @@ String label(String key) =>
     key;
 
 const hidden = {
+  'screentracker',
   'explorer',
   'applicationframehost',
   'lockapp',
@@ -111,6 +112,8 @@ class Api {
     final uri = Uri.parse(normalized);
     final request = http.Request('POST', uri)
       ..followRedirects = false
+      ..headers['User-Agent'] = 'ScreenTracker/1.2.0 (Android)'
+      ..headers['Accept'] = 'application/json'
       ..headers['Content-Type'] = 'application/json'
       ..body = jsonEncode({'action': action, 'token': token, ...fields});
     final response = await request
@@ -118,7 +121,12 @@ class Api {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 18));
     if (response.statusCode == 401 && token.isNotEmpty) throw Expired();
-    final result = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
+    final Json result;
+    try {
+      result = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
+    } on FormatException {
+      throw 'Unexpected server response (HTTP ${response.statusCode}). Check the server address in Settings.';
+    }
     if (result['error'] is String) throw result['error'] as String;
     if (response.statusCode != 200) {
       throw 'Server unavailable. Please try again.';
@@ -133,13 +141,17 @@ class Api {
     final uri = Uri.parse(normalized);
     final request = http.Request('POST', uri)
       ..followRedirects = false
+      ..headers['User-Agent'] = 'ScreenTracker/1.2.0 (Android)'
+      ..headers['Accept'] = 'application/json'
       ..headers['Content-Type'] = 'application/json'
       ..body = '{}';
     final response = await request
         .send()
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode == 401 || response.statusCode == 400 || response.statusCode == 200) {
+    if (response.statusCode == 401 ||
+        response.statusCode == 400 ||
+        response.statusCode == 200) {
       try {
         final body = jsonDecode(utf8.decode(response.bodyBytes));
         if (body is Map) return 'Connected · ScreenTracker server is online.';
@@ -160,8 +172,54 @@ class Api {
     return Api(validateServer(url), json['token'] as String);
   }
 
-  Future<Report> stats(String day, int span) async =>
-      Report(await call('stats', {'day': day, 'span': span}));
+  Future<Report> stats(String day, int span) async {
+    if (span < 1) throw ArgumentError.value(span);
+    if (const [1, 7, 30].contains(span)) {
+      return Report(await call('stats', {'day': day, 'span': span}));
+    }
+    // Fetch disjoint calendar blocks supported by the deployed server.
+    final parts = dateBlocks(day, span);
+    final totals = <String, int>{};
+    var elapsed = 0;
+    DateTime? last;
+    for (var i = 0; i < parts.length; i += 3) {
+      final batch = await Future.wait(
+        parts.skip(i).take(3).map((b) => stats(b.end, b.days)),
+      );
+      for (final r in batch) {
+        elapsed += r.elapsed;
+        if (r.last != null && (last == null || r.last!.isAfter(last))) {
+          last = r.last;
+        }
+        for (final e in r.apps.entries) {
+          totals[e.key] = (totals[e.key] ?? 0) + e.value;
+        }
+      }
+    }
+    return Report({
+      'elapsed': elapsed,
+      'last': last?.toUtc().toIso8601String(),
+      'apps': [
+        for (final e in totals.entries) {'app': e.key, 'seconds': e.value},
+      ],
+    });
+  }
+}
+
+List<({String end, int days})> dateBlocks(String day, int span) {
+  final blocks = <({String end, int days})>[];
+  var end = DateTime.parse('${day}T00:00:00Z');
+  while (span > 0) {
+    final days = span >= 30
+        ? 30
+        : span >= 7
+        ? 7
+        : 1;
+    blocks.add((end: dateKey(end), days: days));
+    end = end.subtract(Duration(days: days));
+    span -= days;
+  }
+  return blocks;
 }
 
 class Report {
@@ -198,7 +256,16 @@ class Report {
 
 String? reminder(String key, int seconds, Map<String, int> limits) {
   final minutes = limits[key] ?? limits[''] ?? 120;
-  if (minutes <= 0 || seconds < minutes * 60) return null;
+  if (minutes <= 0) return null;
+  final delta = seconds - minutes * 60;
+  if (delta < 0) {
+    return minutes > 10 && delta >= -600
+        ? '${label(key)} · 10-minute warning for your ${limitText(minutes)} reminder.'
+        : null;
+  }
+  if (delta >= 900) {
+    return '${label(key)} · ${delta ~/ 900 * 15} minutes past your ${limitText(minutes)} limit. Time for a break.';
+  }
   final time = [
     if (minutes >= 60) '${minutes ~/ 60}h',
     if (minutes % 60 > 0) '${minutes % 60}m',
@@ -208,32 +275,9 @@ String? reminder(String key, int seconds, Map<String, int> limits) {
       : "You've used ${label(key)} for $time today. Maybe you should take a break now.";
 }
 
-String? dueAlertMessage(
-  Map<String, int> apps,
-  Map<String, int> limits,
-) {
-  final custom = <String>[];
-  final defaults = <String>[];
-  for (final entry in apps.entries) {
-    final key = entry.key;
-    final mins = limits[key] ?? limits[''] ?? 120;
-    if (mins <= 0 || entry.value < mins * 60) continue;
-    final summary = '${label(key)} (${limitText(mins)})';
-    if (limits.containsKey(key)) {
-      custom.add(summary);
-    } else {
-      defaults.add(summary);
-    }
-  }
-  if (custom.isEmpty && defaults.isEmpty) return null;
-  final parts = <String>[];
-  if (custom.isNotEmpty) {
-    parts.add("You've reached your daily limit for ${custom.join(', ')}.");
-  }
-  if (defaults.isNotEmpty) {
-    parts.add(
-      "You've used ${defaults.join(', ')} today. Maybe you should take a break now.",
-    );
-  }
-  return parts.join(' ');
+String? dueAlertMessage(Map<String, int> apps, Map<String, int> limits) {
+  final messages = [
+    for (final e in apps.entries) reminder(e.key, e.value, limits),
+  ].whereType<String>();
+  return messages.isEmpty ? null : messages.join(' ');
 }

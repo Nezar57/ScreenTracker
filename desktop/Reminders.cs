@@ -14,7 +14,7 @@ public partial class Dashboard
 
     List<AppOption> options=new();
     AppOption selected=new("Default for all apps","");
-    string Target=>selected.Key!;
+    string Target=>selected.Key!.StartsWith("@")?db.Links().GetValueOrDefault(selected.Name,selected.Key!):selected.Key!;
     int generation;
     async void LoadReminders()
     {
@@ -22,21 +22,23 @@ public partial class Dashboard
         selected=new("Default for all apps","");
         RefreshLimit();
         CatalogStatus.Text="Finding installed apps…";
-        var known=db.KnownApps().Where(n=>OpenWindows.AppName(n,"")!=null)
+        var known=db.KnownApps().Where(n=>!n.StartsWith("@")&&OpenWindows.AppName(n,"")!=null)
             .Select(n=>new AppOption(Label(n),n)).ToList();
         options=known.Prepend(selected).ToList();
         try{
             var installed=await Task.Run(AppCatalog.Read);
             if(request!=generation||ReminderPage.Visibility!=Visibility.Visible)return;
             var links=db.Links();
-            installed=installed.Select(a=>links.TryGetValue(a.Name,out var exe)?new AppOption(a.Name,exe):a).ToList();
+            installed=installed.Where(a=>a.Key==null||OpenWindows.AppName(a.Key,"")!=null)
+                .Where(a=>!a.Name.Equals("ScreenTracker",StringComparison.OrdinalIgnoreCase))
+                .Select(a=>links.TryGetValue(a.Name,out var exe)?new AppOption(a.Name,exe):a).ToList();
             var keys=installed.Where(a=>a.Key!=null).Select(a=>a.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             options=installed.Concat(known.Where(a=>!keys.Contains(a.Key)))
                 .OrderBy(a=>a.Name,StringComparer.CurrentCultureIgnoreCase)
                 .Prepend(new AppOption("Default for all apps","")).ToList();
             CatalogStatus.Text=$"{options.Count-1} apps available";
             if(Choices.IsOpen)FilterApps();
-        }catch(Exception){if(request==generation)CatalogStatus.Text="Showing recorded apps. You can also browse for a program.";}
+        }catch(Exception){if(request==generation)CatalogStatus.Text="Showing recorded apps.";}
     }
     void OpenPicker(object sender,RoutedEventArgs e){
         SearchApp.Clear();FilterApps();Choices.IsOpen=true;
@@ -50,7 +52,7 @@ public partial class Dashboard
         TargetApp.ItemsSource=matches;
         TargetApp.SelectedIndex=matches.Count==0?-1:0;
         if(matches.Count>0)TargetApp.ScrollIntoView(matches[0]);
-        Matches.Text=matches.Count==0?"No matches. Browse for an executable instead.":"Search by app or executable name";
+        Matches.Text=matches.Count==0?"No matching apps.":"Search by app or executable name";
     }
     void SearchKey(object sender,KeyEventArgs e){
         if(e.Key==Key.Escape)Choices.IsOpen=false;
@@ -64,22 +66,8 @@ public partial class Dashboard
     }
     void Choose(AppOption a){
         Choices.IsOpen=false;
-        if(a.Key==null){Browse(a.Name);return;}
-        selected=a;RefreshLimit();
-    }
-    void BrowseApp(object sender,RoutedEventArgs e)=>Browse(null);
-    void Browse(string? name){
-        var dialog=new Microsoft.Win32.OpenFileDialog{Title="Choose the program executable"+(name==null?"":" for "+name),Filter="Windows applications (*.exe)|*.exe"};
-        if(dialog.ShowDialog(this)!=true)return;
-        var key=OpenWindows.AppName(System.IO.Path.GetFileNameWithoutExtension(dialog.FileName),"CabinetWClass");
-        if(string.IsNullOrEmpty(key)){ReminderResult.Text="This Windows process is excluded from tracking.";return;}
-        var linked=new AppOption(name??Label(key),key);
-        if(name!=null){
-            db.Link(name,key);
-            options.RemoveAll(a=>a.Name==name);
-        }
-        if(!options.Contains(linked))options.Insert(1,linked);
-        Choose(linked);
+        selected=a.Key==null?new AppOption(a.Name,"@"+a.Name):a;
+        RefreshLimit();
     }
     void RefreshLimit()
     {
@@ -122,16 +110,20 @@ public partial class Dashboard
     {
         var due=db.Due(names,day);
         if(due.Count==0)return;
-        var custom=due.Where(db.Customized).ToList();
-        var defaults=due.Where(a=>!db.Customized(a)).ToList();
-        string Summary(List<string> apps)=>string.Join(", ",apps.Select(a=>$"{Label(a)} ({LimitText(db.Limit(a))})"));
         var parts=new List<string>();
-        if(custom.Count>0)parts.Add($"You've reached your daily limit for {Summary(custom)}.");
-        if(defaults.Count>0)parts.Add($"You've used {Summary(defaults)} today. Maybe you should take a break now.");
+        bool reached=false, early=false, repeat=false;
+        foreach(var app in due){
+            int stage=db.Stage(app);
+            var name=Label(app);var limit=LimitText(db.Limit(app));
+            if(stage==-1){early=true; parts.Add($"{name} · 10 minutes until your {limit} reminder.");}
+            else if(stage>0){repeat=true;parts.Add($"{name} · {stage*15} minutes past your {limit} limit. Time for a break.");}
+            else if(db.Customized(app)){reached=true;parts.Add($"You've reached your {limit} daily limit for {name}.");}
+            else parts.Add($"You've used {name} for {limit} today. Maybe you should take a break now.");
+        }
         var message=string.Join(" ",parts);
         AlertText.Text=message;
         Alert.Visibility=Visibility.Visible;
-        var title=custom.Count>0?"Daily app limit reached":"Time for a break";
+        var title=reached?"Daily app limit reached":repeat?"Break reminder":early?"10 minutes left":"Time for a break";
         tray.ShowBalloonTip(10000,title,message.Length>240?message[..237]+"…":message,Forms.ToolTipIcon.Info);
     }
 }

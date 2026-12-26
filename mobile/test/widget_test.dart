@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +9,37 @@ import 'package:screentracker/main.dart';
 import 'package:screentracker/sync.dart';
 
 void main() {
+  test(
+    'custom reports keep elapsed time separate from overlapping apps',
+    () async {
+      final report = await http.runWithClient(
+        () => const Api().stats('2026-12-25', 9),
+        () => MockClient((request) async {
+          final days = jsonDecode(request.body)['span'] as int;
+          expect([1, 7, 30], contains(days));
+          return http.Response(
+            jsonEncode({
+              'elapsed': days * 60,
+              'apps': [
+                {'app': 'A', 'seconds': days * 60},
+                {'app': 'B', 'seconds': days * 30},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      expect(report.elapsed, 540);
+      expect(report.apps, {'A': 540, 'B': 270});
+    },
+  );
+  test('custom blocks cover leap day without overlap', () {
+    expect(dateBlocks('2024-04-06', 38), [
+      (end: '2024-04-06', days: 30),
+      (end: '2024-03-07', days: 7),
+      (end: '2024-02-29', days: 1),
+    ]);
+  });
   test('Windows totals preserve seconds and overlapping applications', () {
     final data = Report({
       'apps': [
@@ -33,20 +68,23 @@ void main() {
     expect(formatDateRange('2026-12-23', 1), 'Wed, 23 Dec 2026');
     expect(formatDateRange('2026-12-23', 7), '17 Dec – 23 Dec 2026');
     expect(validateServer(endpoint), endpoint);
-    expect(() => validateServer('http://example.com/index.php'), throwsA(isA<String>()));
+    expect(
+      () => validateServer('http://example.com/index.php'),
+      throwsA(isA<String>()),
+    );
   });
 
   test('daily break default, custom override, and combined alert message', () {
-    expect(reminder('game', 7199, {}), isNull);
+    expect(reminder('game', 6599, {}), isNull);
+    expect(reminder('game', 6600, {}), contains('10-minute'));
+    expect(reminder('game', 7200, {'game': 180}), isNull);
+    expect(reminder('game', 4500, {'game': 60}), contains('15 minutes'));
     expect(reminder('game', 7200, {}), contains('take a break'));
     expect(reminder('game', 3600, {'game': 60}), contains('daily limit'));
     expect(reminder('game', 7200, {'game': 0}), isNull);
-    final alert = dueAlertMessage(
-      {'msedge': 7200, 'code': 3600},
-      {'code': 60},
-    );
-    expect(alert, contains('Visual Studio Code (1 h)'));
-    expect(alert, contains('Microsoft Edge (2 h)'));
+    final alert = dueAlertMessage({'msedge': 7200, 'code': 3600}, {'code': 60});
+    expect(alert, contains('Visual Studio Code'));
+    expect(alert, contains('Microsoft Edge'));
   });
 
   testWidgets('all desktop pages are reachable and server is preconfigured', (
@@ -67,6 +105,17 @@ void main() {
     expect(find.text('Applications'), findsOneWidget);
     expect(find.text('ScreenTracker'), findsOneWidget);
 
+    await tester.tap(find.text('Day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Custom…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add end date'), findsOneWidget);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Custom'), findsOneWidget);
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+    expect(find.text('Day'), findsOneWidget);
     // Navigate to Break reminders
     await tester.tap(find.text('Break reminders').first);
     await tester.pumpAndSettle();

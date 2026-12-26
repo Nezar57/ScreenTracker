@@ -105,6 +105,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   AppPage page = AppPage.dashboard;
   int span = 1;
+  bool customRange = false;
   String? fixed;
 
   bool busy = true;
@@ -147,14 +148,26 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     restore();
     timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (foreground && autoRefresh && signed && !busy) load();
+      if (foreground &&
+          autoRefresh &&
+          signed &&
+          !busy &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        load();
+      }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && autoRefresh && signed && !busy) load();
+    if (foreground &&
+        autoRefresh &&
+        signed &&
+        !busy &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      load();
+    }
   }
 
   @override
@@ -237,6 +250,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     password.clear();
     span = 1;
     fixed = null;
+    customRange = false;
     report = null;
     loaded = '';
     offline = false;
@@ -304,28 +318,41 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       }
 
       if (action == 'login' || action == 'register') {
+        FocusManager.instance.primaryFocus?.unfocus();
         final address = validateServer(serverUrl);
         final mail = email.text.trim().toLowerCase();
         if (mail.isEmpty || !mail.contains('@') || password.text.isEmpty) {
           throw 'Enter your email and password.';
         }
-        final next = await Api(
-          address,
-        ).signIn(mail, password.text, register: action == 'register');
+        final next = await Api(address)
+            .signIn(mail, password.text, register: action == 'register');
         if (!mounted) return;
+        try {
+          await storage.write(
+            key: 'session',
+            value: jsonEncode([address, mail, next.token]),
+          );
+        } catch (_) {
+          throw 'Sign-in succeeded but Android could not securely save the session. Check device storage and retry.';
+        }
         password.clear();
         signedEmail = mail;
         email.text = mail;
         serverUrl = address;
         host.text = address;
-        await storage.write(
-          key: 'session',
-          value: jsonEncode([address, mail, next.token]),
-        );
         api = next;
-        await setupProfile(registerPush: true);
+        try {
+          await setupProfile(registerPush: true);
+        } catch (_) {
+          rules.clear();
+          known.clear();
+          notify = false;
+          reminderResult =
+              'Could not load saved reminders. Reopen the app to retry.';
+        }
         span = 1;
         fixed = null;
+        customRange = false;
         report = null;
         loaded = '';
         alertMessage = '';
@@ -421,6 +448,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   void _updateAlertBanner(Map<String, int> apps) {
+    if (!notify) {
+      alertMessage = '';
+      return;
+    }
     final msg = dueAlertMessage(apps, rules) ?? '';
     if (msg.isEmpty) {
       alertMessage = '';
@@ -462,9 +493,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } catch (e) {
       if (!mounted) return;
       setState(
-        () => serverCheckMessage = e is String
-            ? e
-            : 'Cannot reach the server. Check your internet connection and URL.',
+        () => serverCheckMessage = e is String ? e : 'Cannot reach the server. Check your internet connection and URL.',
       );
     } finally {
       if (mounted) setState(() => checkingServer = false);
@@ -493,7 +522,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final m = int.tryParse(minutes.text) ?? -1;
     if (!reset &&
         enabled &&
-        (h < 0 || h > 24 || m < 0 || m > 59 || h * 60 + m < 1 || h * 60 + m > 1440)) {
+        (h < 0 ||
+            h > 24 ||
+            m < 0 ||
+            m > 59 ||
+            h * 60 + m < 1 ||
+            h * 60 + m > 1440)) {
       setState(
         () => reminderResult =
             'Enter a time from 1 minute to 24 hours. Minutes must be 0–59.',
@@ -529,9 +563,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => reminderResult = 'Could not save. Check local storage.',
-      );
+      setState(() => reminderResult = 'Could not save. Check local storage.');
     }
   }
 
@@ -551,6 +583,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         value: value ? 'yes' : 'no',
       );
       notify = value;
+      if (!value) alertMessage = '';
       reminderResult = '';
     } catch (e) {
       reminderResult = e is String ? e : 'Could not update notifications.';
@@ -560,7 +593,113 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (notify && signed && mounted) load();
   }
 
-  void changeRange(int days, String? end) {
+  Widget enter(Object id, Widget child) {
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(id),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 190),
+      curve: Curves.easeOutCubic,
+      tween: Tween(begin: 0.0, end: 1.0),
+      builder: (_, v, body) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, 8 * (1 - v)), child: body),
+      ),
+      child: child,
+    );
+  }
+
+  Future<void> customDates() async {
+    var start = DateTime.parse(day);
+    DateTime? finish;
+    if (customRange && span > 1) {
+      finish = start;
+      start = DateTime(start.year, start.month, start.day - span + 1);
+    }
+    final today = DateUtils.dateOnly(DateTime.now());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (c, update) {
+          Future<void> select(bool first) async {
+            final d = await showDatePicker(
+              context: c,
+              firstDate: first ? DateTime(2000) : start,
+              lastDate: today,
+              initialDate: first ? start : finish ?? start,
+              helpText: first ? 'Start date' : 'End date',
+            );
+            if (!c.mounted || d == null) return;
+            update(() {
+              if (first) {
+                start = d;
+                if (finish?.isBefore(d) ?? false) finish = null;
+              } else {
+                finish = d;
+              }
+            });
+          }
+
+          return AlertDialog(
+            backgroundColor: c.palette.surface,
+            title: const Text('Custom dates'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Choose a day or add an end date for a range.'),
+                  const SizedBox(height: 16),
+                  const Text('Start date'),
+                  TintedBtn(
+                    text: formatDateRange(dateKey(start), 1),
+                    onPressed: () => select(true),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('End date (optional)'),
+                  TintedBtn(
+                    text: finish == null
+                        ? 'Add end date'
+                        : formatDateRange(dateKey(finish!), 1),
+                    onPressed: () => select(false),
+                  ),
+                  if (finish != null)
+                    TextButton(
+                      onPressed: () => update(() => finish = null),
+                      child: const Text('Clear end date'),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Cancel'),
+              ),
+              PrimaryBtn(
+                label: 'Apply',
+                onPressed: () => Navigator.pop(dialog, true),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || ok != true) return;
+    final end = finish ?? start;
+    final days =
+        DateTime.utc(
+          end.year,
+          end.month,
+          end.day,
+        ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
+        1;
+    changeRange(days, dateKey(end), custom: true);
+  }
+
+  void changeRange(int days, String? end, {bool custom = false}) {
+    if (busy) return;
+    customRange = custom;
     setState(() {
       span = days;
       fixed = end;
@@ -574,7 +713,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final next = dateKey(DateTime(d.year, d.month, d.day + delta));
     changeRange(
       span,
-      next.compareTo(dateKey(DateTime.now())) >= 0 ? null : next,
+      next.compareTo(dateKey(DateTime.now())) >= 0 && !customRange
+          ? null
+          : next,
+      custom: customRange,
     );
   }
 
@@ -617,9 +759,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 labelText: 'App or executable name',
               ),
               onSubmitted: (_) {
-                final cleaned = ctrl.text
-                    .trim()
-                    .replaceAll(RegExp(r'\.exe$', caseSensitive: false), '');
+                final cleaned = ctrl.text.trim().replaceAll(
+                  RegExp(r'\.exe$', caseSensitive: false),
+                  '',
+                );
                 if (cleaned.isEmpty) {
                   err.value = 'Enter an application name.';
                 } else if (hidden.contains(cleaned.toLowerCase())) {
@@ -654,9 +797,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           PrimaryBtn(
             label: 'Add',
             onPressed: () {
-              final cleaned = ctrl.text
-                  .trim()
-                  .replaceAll(RegExp(r'\.exe$', caseSensitive: false), '');
+              final cleaned = ctrl.text.trim().replaceAll(
+                RegExp(r'\.exe$', caseSensitive: false),
+                '',
+              );
               if (cleaned.isEmpty) {
                 err.value = 'Enter an application name.';
               } else if (hidden.contains(cleaned.toLowerCase())) {
@@ -685,8 +829,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     var filter = '';
     final list = [
       '',
-      ...known.toList()
-        ..sort((a, b) => label(a).toLowerCase().compareTo(label(b).toLowerCase())),
+      ...known.toList()..sort(
+        (a, b) => label(a).toLowerCase().compareTo(label(b).toLowerCase()),
+      ),
     ];
     final p = context.palette;
     final choice = await showModalBottomSheet<String>(
@@ -743,7 +888,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             itemBuilder: (_, i) {
                               final k = matches[i];
                               final active = selectedApp == k;
-                              final custom = k.isNotEmpty && rules.containsKey(k);
+                              final custom =
+                                  k.isNotEmpty && rules.containsKey(k);
                               final limit = rules[k] ?? rules[''] ?? 120;
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 2),
@@ -833,11 +979,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     padding: margin ?? const EdgeInsets.only(top: 6, bottom: 10),
     child: Text(
       text,
-      style: TextStyle(
-        fontSize: 15,
-        height: 1.4,
-        color: context.palette.muted,
-      ),
+      style: TextStyle(fontSize: 15, height: 1.4, color: context.palette.muted),
     ),
   );
 
@@ -845,11 +987,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final p = context.palette;
     final data = report;
     final rows = data?.apps.entries.toList() ?? [];
+    rows.sort((a, b) => b.value.compareTo(a.value));
     final combined = data?.combined ?? 0;
     final total = data?.elapsed ?? 0;
     final last = data?.last;
     final colors = assignAppColors(rows.map((e) => e.key));
-    final isToday = fixed == null;
+    final isToday = day == dateKey(DateTime.now());
 
     return [
       // Dismissible Break Reminder Alert Banner (matching Dashboard.xaml lines 89-91)
@@ -898,90 +1041,132 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             children: [
               TintedBtn(
                 tooltip: 'Previous day',
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                onPressed: busy ? null : () => shiftDay(-1),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                onPressed:
+                    busy ||
+                        DateTime.parse(day).difference(DateTime(2000)).inDays <
+                            span
+                    ? null
+                    : () => shiftDay(-1),
                 child: const Text('‹', style: TextStyle(fontSize: 19)),
               ),
               const SizedBox(width: 5),
               TintedBtn(
                 tooltip: 'Next day',
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 onPressed: busy || isToday ? null : () => shiftDay(1),
                 child: const Text('›', style: TextStyle(fontSize: 19)),
               ),
-              const SizedBox(width: 5),
-              TintedBtn(
-                onPressed: busy ? null : () => changeRange(span, null),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                text: 'Today',
-              ),
             ],
           ),
-          PopupMenuButton<int>(
-            enabled: !busy,
-            color: p.menuFill,
-            elevation: 2,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(13),
-              side: BorderSide(color: p.accent, width: 1),
-            ),
-            onSelected: (n) => changeRange(n, fixed),
-            initialValue: span,
-            itemBuilder: (_) => [
-              for (final n in [1, 7, 30])
-                PopupMenuItem(
-                  value: n,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: n == span ? p.tint : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      n == 1 ? 'Day' : '$n days',
-                      style: TextStyle(
-                        color: p.accent,
-                        fontWeight: FontWeight.w600,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TintedBtn(
+                onPressed: busy ? null : () => changeRange(1, null),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                text: 'Today',
+              ),
+              const SizedBox(width: 6),
+              PopupMenuButton<int>(
+                enabled: !busy,
+                color: p.menuFill,
+                elevation: 2,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                  side: BorderSide(color: p.accent, width: 1),
+                ),
+                onSelected: (n) {
+                  if (n == 0) {
+                    customDates();
+                  } else {
+                    changeRange(n, isToday ? null : fixed);
+                  }
+                },
+                initialValue: customRange ? 0 : span,
+                itemBuilder: (_) => [
+                  for (final n in [1, 7, 30, 0])
+                    PopupMenuItem(
+                      value: n,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: n == (customRange ? 0 : span)
+                              ? p.tint
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          n == 0
+                              ? 'Custom…'
+                              : n == 1
+                              ? 'Day'
+                              : '$n days',
+                          style: TextStyle(
+                            color: p.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
+                ],
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 128),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.tint,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        customRange
+                            ? 'Custom'
+                            : span == 1
+                            ? 'Day'
+                            : '$span days',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: p.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.expand_more, size: 19, color: p.accent),
+                    ],
                   ),
                 ),
+              ),
             ],
-            child: Container(
-              constraints: const BoxConstraints(minWidth: 128),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: p.tint,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    span == 1 ? 'Day' : '$span days',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: p.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(Icons.expand_more, size: 19, color: p.accent),
-                ],
-              ),
-            ),
           ),
         ],
       ),
       const SizedBox(height: 8),
       InkWell(
         borderRadius: BorderRadius.circular(6),
-        onTap: busy ? null : pickDay,
+        onTap: busy
+            ? null
+            : customRange
+            ? customDates
+            : pickDay,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
@@ -1027,17 +1212,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                !signed
-                    ? '—'
-                    : data == null
-                    ? (busy ? 'Syncing…' : '—')
-                    : duration(total),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 44,
-                  fontWeight: FontWeight.w700,
-                  height: 1.15,
+              child: enter(
+                period,
+                Text(
+                  !signed
+                      ? '—'
+                      : data == null
+                      ? (busy ? 'Syncing…' : '—')
+                      : duration(total),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 44,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                  ),
                 ),
               ),
             ),
@@ -1048,10 +1236,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   : last == null
                   ? 'Waiting for your first PC upload'
                   : 'Last upload  ·  ${formatClockTime(last)}',
-              style: const TextStyle(
-                color: AppPalette.heroBody,
-                fontSize: 15,
-              ),
+              style: const TextStyle(color: AppPalette.heroBody, fontSize: 15),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1286,13 +1471,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final key = selectedApp;
     final limit = rules[key] ?? rules[''] ?? 120;
     final customized = key.isNotEmpty && rules.containsKey(key);
-    final customEntries =
-        rules.entries.where((e) => e.key.isNotEmpty).toList()
-          ..sort(
-            (a, b) => label(a.key).toLowerCase().compareTo(
-              label(b.key).toLowerCase(),
-            ),
-          );
+    final customEntries = rules.entries.where((e) => e.key.isNotEmpty).toList()
+      ..sort(
+        (a, b) =>
+            label(a.key).toLowerCase().compareTo(label(b.key).toLowerCase()),
+      );
 
     return [
       // Phone Notifications Card
@@ -1312,7 +1495,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             ],
           ),
           _note(
-            'Get an Android notification once per app each day based on synced PC time. Android checks periodically in the background, so alerts can arrive slightly late. Reminders never close an app.',
+            'Get reminders 10 minutes before a limit, at the limit and every 15 minutes of extra synced PC use. Limits of 10 minutes or less skip the early warning. Android checks periodically in the background, so alerts can arrive slightly late. Reminders never close an app.',
           ),
         ],
       ),
@@ -1324,10 +1507,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           _note(
             'Time adds up across sessions and resets at midnight. Each profile has its own local limits on this phone.',
           ),
-          Text(
-            'Application',
-            style: TextStyle(fontSize: 16, color: p.ink),
-          ),
+          Text('Application', style: TextStyle(fontSize: 16, color: p.ink)),
           const SizedBox(height: 6),
           TintedBtn(
             onPressed: busy ? null : chooseApp,
@@ -1360,10 +1540,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   style: TextStyle(fontSize: 14, color: p.muted),
                 ),
               ),
-              TintedBtn(
-                onPressed: busy ? null : addCustomApp,
-                text: 'Add app',
-              ),
+              TintedBtn(onPressed: busy ? null : addCustomApp, text: 'Add app'),
             ],
           ),
           _note(
@@ -1574,6 +1751,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 style: _headingStyle,
               ),
               _note('Account server  ·  $serverUrl'),
+              if (serverUrl != endpoint)
+                TintedBtn(
+                  neutral: true,
+                  text: 'Use the ScreenTracker server',
+                  onPressed: busy
+                      ? null
+                      : () {
+                          password.clear();
+                          host.text = endpoint;
+                          setState(() {
+                            serverUrl = endpoint;
+                            authError = '';
+                          });
+                          saveServerAddress();
+                        },
+                ),
               const SizedBox(height: 6),
               Text(
                 'Email address',
@@ -1584,6 +1777,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 controller: email,
                 enabled: !busy,
                 keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
                 autofillHints: const [AutofillHints.username],
                 decoration: const InputDecoration(hintText: 'you@example.com'),
               ),
@@ -1594,6 +1789,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 controller: password,
                 enabled: !busy,
                 obscureText: obscure,
+                autocorrect: false,
+                enableSuggestions: false,
+                smartQuotesType: SmartQuotesType.disabled,
+                smartDashesType: SmartDashesType.disabled,
                 autofillHints: const [AutofillHints.password],
                 onSubmitted: (_) => load(create ? 'register' : 'login'),
                 decoration: InputDecoration(
@@ -1630,9 +1829,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 neutral: true,
                 onPressed: busy
                     ? null
-                    : () => showPage(
-                        create ? AppPage.login : AppPage.register,
-                      ),
+                    : () => showPage(create ? AppPage.login : AppPage.register),
                 text: create
                     ? 'Already have an account? Sign in'
                     : 'New to ScreenTracker? Create account',
@@ -1720,9 +1917,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             controller: host,
             enabled: guest && !busy,
             keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              hintText: endpoint,
-            ),
+            decoration: const InputDecoration(hintText: endpoint),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -1900,7 +2095,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           bottom: false,
           left: !wide,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(wide ? 26 : 12, 16, wide ? 26 : 16, 12),
+            padding: EdgeInsets.fromLTRB(
+              wide ? 26 : 12,
+              16,
+              wide ? 26 : 16,
+              12,
+            ),
             child: Row(
               children: [
                 if (!wide) ...[
@@ -1948,17 +2148,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             onRefresh: () async {
               if (signed && page == AppPage.dashboard) await load();
             },
-            child: ListView(
-              controller: scroll,
-              key: ValueKey(page),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                wide ? 26 : 16,
-                10,
-                wide ? 26 : 16,
-                28,
+            child: enter(
+              page,
+              ListView(
+                controller: scroll,
+                key: ValueKey(page),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 26 : 16,
+                  10,
+                  wide ? 26 : 16,
+                  28,
+                ),
+                children: _currentContent(),
               ),
-              children: _currentContent(),
             ),
           ),
         ),

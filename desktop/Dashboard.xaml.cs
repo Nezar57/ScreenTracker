@@ -13,6 +13,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using System.Windows.Media.Animation;
 using System.Security.Cryptography;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -70,7 +71,7 @@ public partial class Dashboard : Window
         {
             var window = new Dashboard();
             var listener = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => window.Dispatcher.InvokeAsync(window.Reveal), null, -1, false);
-            if (!args.Contains("--tray")) window.Show();
+            if (!args.Contains("--tray")) window.Reveal();
             app.Run(); listener.Unregister(null);
         }
         catch (Exception e) { MessageBox.Show("ScreenTracker stopped: " + e.Message); }
@@ -108,7 +109,11 @@ public partial class Dashboard : Window
         timer.Tick += (_, _) => Sample(); timer.Start();
     }
     Store Open(Account? account) => new(FileAt((account?.Key ?? "local") + ".sqlite"));
-    void Reveal() { Show(); WindowState = WindowState.Normal; Activate(); Draw(); }
+    void Reveal() {
+        live=true; custom=false; rangeDays=1; RangeText.Text="Day";
+        WindowState=WindowState.Maximized;
+        Show(); ShowPage("Dashboard"); Activate();
+    }
     void StartToggle(object sender, RoutedEventArgs e)
     {
         using var k = Registry.CurrentUser.CreateSubKey(RunKey);
@@ -125,7 +130,10 @@ public partial class Dashboard : Window
 
         try
         {
-            var names = OpenWindows.Current(AppIcons.Observe);
+            var names = OpenWindows.Current((name,process)=>{
+                db.ResolveRule(name,process);
+                AppIcons.Observe(name,process);
+            });
             active = names.Count == 0 ? "No open apps" : $"{names.Count} open · {string.Join(", ", names.Select(Label))}";
             if (delta <= 3000 && names.Count>0){
                 var day=Day(DateTime.Now);
@@ -155,11 +163,36 @@ public partial class Dashboard : Window
         RenderUsage(apps,total);
     }
     int rangeDays=1;
+    bool custom;
+    static void Enter(UIElement view){
+        if(!SystemParameters.ClientAreaAnimation)return;
+        var duration=TimeSpan.FromMilliseconds(190);
+        var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+        var shift=new TranslateTransform();
+        view.RenderTransform=shift;
+        shift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(8,0,duration){EasingFunction=ease,FillBehavior=FillBehavior.Stop});
+        view.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,duration){EasingFunction=ease,FillBehavior=FillBehavior.Stop});
+    }
+    void CancelDates(object sender,RoutedEventArgs e)=>DateEditor.Visibility=Visibility.Collapsed;
+    void ApplyDates(object sender,RoutedEventArgs e){
+        var from=FromDate.SelectedDate;
+        var to=ToDate.SelectedDate??from;
+        if(from==null||to<from||to>DateTime.Today||from<new DateTime(2000,1,1)){
+            DateError.Text="Choose a start date and an end date between the start and today.";return;
+        }
+        rangeDays=(to!.Value-from.Value).Days+1;
+        end=to.Value; live=false;custom=true;RangeText.Text="Custom";
+        RefreshPeriod();
+    }
+    void RefreshPeriod(){
+        DateEditor.Visibility=Visibility.Collapsed;
+        Draw();Enter(Total);Enter(DateLabel);
+    }
     void OpenRange(object sender,RoutedEventArgs e)
     {
         foreach(Button option in Periods.Children)
-            option.SetResourceReference(BackgroundProperty, (string)option.Tag==rangeDays.ToString() ? "Tint" : "MenuFill");
-        RangePopup.IsOpen=true;
+            option.SetResourceReference(BackgroundProperty, (string)option.Tag==(custom?"0":rangeDays.ToString()) ? "Tint" : "MenuFill");
+        RangePopup.IsOpen=true;Enter(RangeMenu);
     }
     void RangeKey(object sender,System.Windows.Input.KeyEventArgs e)
     {
@@ -168,15 +201,27 @@ public partial class Dashboard : Window
     void PickRange(object sender,RoutedEventArgs e)
     {
         var option=(Button)sender;
-        rangeDays=int.Parse((string)option.Tag);
-        RangeText.Text=(string)option.Content;
         RangePopup.IsOpen=false;
         Span.Focus();
-        Draw();
+        int count=int.Parse((string)option.Tag);
+        if(count==0){
+            FromDate.DisplayDateStart=ToDate.DisplayDateStart=new DateTime(2000,1,1);
+            FromDate.DisplayDateEnd=ToDate.DisplayDateEnd=DateTime.Today;
+            FromDate.SelectedDate=custom?end.AddDays(1-rangeDays):end;
+            ToDate.SelectedDate=custom&&rangeDays>1?end:null;
+            DateError.Text="";
+            DateEditor.Visibility=Visibility.Visible;Enter(DateEditor);return;
+        }
+        custom=false;rangeDays=count;
+        RangeText.Text=(string)option.Content;
+        RefreshPeriod();
     }
-    void Prev(object s, RoutedEventArgs e) { end = end.AddDays(-1); live = false; Draw(); }
-    void Next(object s, RoutedEventArgs e) { if (end < DateTime.Today) end = end.AddDays(1); live = end == DateTime.Today; Draw(); }
-    void Today(object s, RoutedEventArgs e) { live = true; Draw(); }
+    void Prev(object s, RoutedEventArgs e) {
+        if(end.AddDays(1-rangeDays)<=new DateTime(2000,1,1))return;
+        end=end.AddDays(-1);live=false;RefreshPeriod();
+    }
+    void Next(object s, RoutedEventArgs e) { if (end < DateTime.Today) end=end.AddDays(1);live=!custom&&end==DateTime.Today;RefreshPeriod(); }
+    void Today(object s, RoutedEventArgs e) { live=true;custom=false;rangeDays=1;RangeText.Text="Day";RefreshPeriod(); }
     string server = "https://nextsteppt.online/screentracker/index.php";
     void Navigate(object sender,RoutedEventArgs e)=>ShowPage((string)((Button)sender).Tag);
     void AccountClick(object sender,RoutedEventArgs e)=>ShowPage(user==null?"login":"Profile");
@@ -208,7 +253,7 @@ public partial class Dashboard : Window
             Alternative.Tag=create?"login":"register";
             Email.Focus();
         }
-        Scroll.ScrollToTop();Draw();
+        DateEditor.Visibility=Visibility.Collapsed;Scroll.ScrollToTop();Draw();Enter(Scroll);
     }
     static string ValidateServer(string value){
         if(!Uri.TryCreate(value.Trim(),UriKind.Absolute,out var uri)||uri.Host.Length==0||uri.UserInfo.Length!=0||uri.Fragment.Length!=0||

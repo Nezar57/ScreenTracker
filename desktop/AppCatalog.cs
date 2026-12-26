@@ -7,7 +7,7 @@ using System.Xml.Linq;
 
 record AppOption(string Name,string? Key)
 {
-    public string Detail => Key switch { null=>"Choose .exe", ""=>"Default", "File Explorer"=>"explorer.exe", _=>Key+".exe" };
+    public string Detail => Key switch { null=>"Automatic", ""=>"Default", string value when value.StartsWith("@")=>"Automatic", "File Explorer"=>"explorer.exe", _=>Key+".exe" };
 }
 
 static class AppCatalog
@@ -84,6 +84,13 @@ static class AppCatalog
                 }catch(Exception){ /* Skip inaccessible entries. */ }
             }
         }
-        return apps.Values.ToList();
+        static string Canonical(string s)=>new string(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        var resolved=apps.Values.Where(v=>v.Key!=null).ToList();
+        return apps.Values.Select(a=>{
+            if(a.Key!=null)return a;
+            var normalized=Canonical(a.Name);
+            var match=resolved.FirstOrDefault(v=>Canonical(v.Key!)==normalized);
+            return match==null?a:new AppOption(a.Name,match.Key);
+        }).ToList();
     }
 }

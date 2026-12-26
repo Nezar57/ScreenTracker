@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Data.Sqlite;
@@ -15,6 +16,7 @@ sealed class Store : IDisposable
     {
         db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()); db.Open();
         Run("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS usage(rid TEXT PRIMARY KEY,day TEXT,app TEXT,seconds INTEGER,state INTEGER); CREATE INDEX IF NOT EXISTS pending ON usage(state); CREATE INDEX IF NOT EXISTS dates ON usage(day); CREATE TABLE IF NOT EXISTS machine(id TEXT PRIMARY KEY);");
+        Run("CREATE TABLE IF NOT EXISTS stages(app TEXT PRIMARY KEY COLLATE NOCASE,day TEXT,stamp TEXT)");
         Run("CREATE TABLE IF NOT EXISTS links(name TEXT PRIMARY KEY COLLATE NOCASE,app TEXT NOT NULL)");
         Run("CREATE TABLE IF NOT EXISTS limits(app TEXT PRIMARY KEY COLLATE NOCASE, minutes INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS reminded(app TEXT PRIMARY KEY COLLATE NOCASE,day TEXT NOT NULL);");
         using(var q=Cmd("SELECT app,minutes FROM limits"))
@@ -80,7 +82,7 @@ sealed class Store : IDisposable
     }
     // Empty key is the profile default. Zero disables notifications.
     readonly Dictionary<string,int> limits = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> notified = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,string> notified = new(StringComparer.OrdinalIgnoreCase);
     Dictionary<string,int> today = new(StringComparer.OrdinalIgnoreCase);
     string? currentDay;
     public int Limit(string app)=>limits.GetValueOrDefault(app,limits.GetValueOrDefault("",120));
@@ -88,6 +90,7 @@ sealed class Store : IDisposable
     public void SetLimit(string app,int? minutes)
     {
         if(minutes is <0 or >1440)throw new ArgumentOutOfRangeException(nameof(minutes));
+        checkedApps.Clear();
         if(minutes==null){
             Run("DELETE FROM limits WHERE app=$a",app);
             limits.Remove(app);
@@ -96,6 +99,21 @@ sealed class Store : IDisposable
             limits[app]=minutes.Value;
         }
     }
+
+    readonly HashSet<string> checkedApps=new(StringComparer.OrdinalIgnoreCase);
+    public void ResolveRule(string name,Process process)
+    {
+        if(limits.ContainsKey(name)||!limits.Keys.Any(k=>k.StartsWith("@"))||!checkedApps.Add(name))return;
+        try{
+            var info=process.MainModule?.FileVersionInfo;
+            var labels=new[]{name,info?.ProductName,info?.FileDescription}.Where(v=>!string.IsNullOrWhiteSpace(v))
+                .Select(v=>Normalize(v!)).ToHashSet();
+            var key=limits.Keys.FirstOrDefault(k=>k.StartsWith("@")&&labels.Contains(Normalize(k[1..])));
+            if(key==null)return;
+            Link(key[1..],name);SetLimit(name,limits[key]);SetLimit(key,null);
+        }catch(Exception){checkedApps.Remove(name);}
+    }
+    static string Normalize(string value)=>new string(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
     public void Link(string name,string key)=>Run("INSERT OR REPLACE INTO links VALUES($a,$b)",name,key);
     public Dictionary<string,string> Links(){
         using var q=Cmd("SELECT name,app FROM links");
@@ -109,20 +127,30 @@ sealed class Store : IDisposable
         while(r.Read())result.Add(r.GetString(0));
         return result;
     }
+    public int Stage(string app){
+        var limit=Limit(app)*60;
+        int difference=today.GetValueOrDefault(app)-limit;
+        if(limit==0)return -2;
+        if(difference>=0)return difference/900;
+        return limit>600&&difference>=-600 ? -1 : -2;
+    }
     public List<string> Due(IEnumerable<string> apps,string day){
         if(currentDay!=day){
             today.Clear();notified.Clear();
             foreach(var pair in Stats(day,day))today[pair.Key]=today.GetValueOrDefault(pair.Key)+pair.Value;
-            using var q=Cmd("SELECT app FROM reminded WHERE day=$a",day);
-            using var r=q.ExecuteReader();while(r.Read())notified.Add(r.GetString(0));
+            using var q=Cmd("SELECT app,stamp FROM stages WHERE day=$a",day);
+            using var r=q.ExecuteReader();while(r.Read())notified[r.GetString(0)]=r.GetString(1);
             currentDay=day;
         }
         var due=new List<string>();
         foreach(var app in apps){
             var minutes=Limit(app);
-            if(minutes==0||notified.Contains(app)||today.GetValueOrDefault(app)<minutes*60)continue;
-            Run("INSERT OR REPLACE INTO reminded VALUES($a,$b)",app,day);
-            notified.Add(app);due.Add(app);
+            int stage=Stage(app);
+            if(stage < -1)continue;
+            string stamp=$"{Customized(app)}:{minutes}:{stage}";
+            if(notified.GetValueOrDefault(app)==stamp)continue;
+            Run("INSERT OR REPLACE INTO stages VALUES($a,$b,$c)",app,day,stamp);
+            notified[app]=stamp;due.Add(app);
         }
         return due;
     }
@@ -156,7 +184,7 @@ static class OpenWindows
         return name.ToLowerInvariant() switch
         {
             "explorer" => windowClass is "CabinetWClass" or "ExploreWClass" ? "File Explorer" : null,
-            "applicationframehost" or "lockapp" or "logonui" or "searchhost" or "startmenuexperiencehost"
+            "screentracker" or "applicationframehost" or "lockapp" or "logonui" or "searchhost" or "startmenuexperiencehost"
                 or "shellexperiencehost" or "screenclippinghost" or "idle" or "textinputhost"
                 or "sihost" or "widgets" or "widgetservice" or "dwm" or "runtimebroker" => null,
             _ => name
