@@ -1,8 +1,8 @@
 [Setup]
 AppId=ScreenTracker.Windows
 AppName=ScreenTracker
-AppVersion=1.2.0
-VersionInfoVersion=1.2.0.0
+AppVersion=1.2.2
+VersionInfoVersion=1.2.2.0
 VersionInfoDescription=ScreenTracker Setup
 DefaultDirName={localappdata}\ScreenTracker\App
 DisableDirPage=yes

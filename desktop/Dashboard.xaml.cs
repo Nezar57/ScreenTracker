@@ -77,9 +77,10 @@ public partial class Dashboard : Window
         catch (Exception e) { MessageBox.Show("ScreenTracker stopped: " + e.Message); }
     }
     public Dashboard() : this(root) {}
-    public Dashboard(string folder)
+    public Dashboard(string folder,string accountService=DefaultService)
     {
         dataRoot=folder;
+        server=ValidateServer(accountService);
         InitializeComponent();
         Icon = LoadWindowIcon();
         ApplyTheme(File.Exists(FileAt("dark")));
@@ -88,7 +89,6 @@ public partial class Dashboard : Window
         DeviceName.Text = Environment.MachineName;
         DataFolder.Text = dataRoot;
         VersionLabel.Text = $"Windows desktop   ·   Version {typeof(Dashboard).Assembly.GetName().Version?.ToString(3)}";
-        if(File.Exists(FileAt("server"))) server=File.ReadAllText(FileAt("server")).Trim();
         if (File.Exists(FileAt("session")))
         {
             user = JsonSerializer.Deserialize<Account>(ProtectedData.Unprotect(File.ReadAllBytes(FileAt("session")), null, DataProtectionScope.CurrentUser));
@@ -150,14 +150,14 @@ public partial class Dashboard : Window
 
 
         if(AccountPage.Visibility==Visibility.Visible)
-            SyncInfo.Text=user==null?"Activity is saved locally on this PC.":$"{status} · {db.Pending()} records pending";
+            SyncInfo.Text=user==null?"Activity is saved locally on this PC.":status;
         if(Overview.Visibility!=Visibility.Visible)return;
         if (live) end = DateTime.Today;
         var start = end.AddDays(1 - rangeDays);
         DateLabel.Text = start == end ? end.ToString("ddd, d MMM yyyy") : $"{start:d MMM} – {end:d MMM yyyy}";
         var apps = db.Stats(Day(start), Day(end)); var total = db.Elapsed(Day(start), Day(end));
         Total.Text = Duration(total); Active.Text = "Now  ·  " + active;
-        Status.Text = user == null ? "Local only  ·  Sign in to sync" : $"{status}  ·  {db.Pending()} pending";
+        Status.Text = user == null ? "Local only  ·  Sign in to sync" : status;
         // Earlier Explorer samples cannot distinguish shell windows from folders.
         foreach(var key in apps.Keys.Where(k=>OpenWindows.AppName(k,"")==null).ToArray()) apps.Remove(key);
         RenderUsage(apps,total);
@@ -222,14 +222,15 @@ public partial class Dashboard : Window
     }
     void Next(object s, RoutedEventArgs e) { if (end < DateTime.Today) end=end.AddDays(1);live=!custom&&end==DateTime.Today;RefreshPeriod(); }
     void Today(object s, RoutedEventArgs e) { live=true;custom=false;rangeDays=1;RangeText.Text="Day";RefreshPeriod(); }
-    string server = "https://nextsteppt.online/screentracker/index.php";
+    readonly string server;
+    const string DefaultService = "https://nextsteppt.online/screentracker/index.php";
     void Navigate(object sender,RoutedEventArgs e)=>ShowPage((string)((Button)sender).Tag);
     void AccountClick(object sender,RoutedEventArgs e)=>ShowPage(user==null?"login":"Profile");
     void SwitchMode(object sender,RoutedEventArgs e)=>ShowPage((string)((Button)sender).Tag);
     void ShowPage(string page)
     {
         bool auth=page is "login" or "register", create=page=="register";
-        Password.Clear(); Error.Text=Saved.Text=""; Include.IsChecked=false;
+        Password.Clear(); Error.Text=""; Include.IsChecked=false;
         TitleText.Text=auth?(create?"Create account":"Sign in"):page;
         foreach(Button b in Navigation.Children){
             if((string)b.Tag==(auth?"Profile":page)) b.SetResourceReference(BackgroundProperty,"Tint");
@@ -243,10 +244,8 @@ public partial class Dashboard : Window
         AboutPage.Visibility=page=="About"?Visibility.Visible:Visibility.Collapsed;
         Login.Visibility=auth?Visibility.Visible:Visibility.Collapsed;
         AccountButton.Visibility=auth||page=="Profile"?Visibility.Collapsed:Visibility.Visible;
-        Url.Text=user?.url??server;
         if(auth){
             AuthIntro.Text=create?"Create your ScreenTracker account":"Welcome back";
-            Endpoint.Text="Account server  ·  "+server;
             Hint.Visibility=create?Visibility.Visible:Visibility.Collapsed;
             Submit.Content=TitleText.Text; Submit.Tag=page;
             Alternative.Content=create?"Already have an account? Sign in":"New to ScreenTracker? Create account";
@@ -261,15 +260,6 @@ public partial class Dashboard : Window
             throw new InvalidOperationException("Enter an HTTPS address or a local HTTP address.");
         return uri.AbsoluteUri;
     }
-    void SaveServer(object sender,RoutedEventArgs e){
-        if(user!=null)return;
-        try{
-            var address=ValidateServer(Url.Text);
-            File.WriteAllText(FileAt("server"),address);
-            server=Url.Text=address;ServerInfo.Text=address;
-            Saved.Text="Address saved. Sign in to connect.";
-        }catch(Exception ex){Saved.Text=ex.Message;}
-    }
     void ProfileView()
     {
         Alert.Visibility=Visibility.Collapsed;
@@ -279,11 +269,8 @@ public partial class Dashboard : Window
         AccountButton.Content=guest?"Sign in":"My profile";
         Profile.Text=Identity.Text=user?.email??"Local profile";
         Identity.ToolTip=Identity.Text;
-        ProfileNote.Text=guest?"Sign in to sync your activity, or continue using this PC offline.":"Signing out switches to local tracking. Pending uploads resume when you sign back in.";
+        ProfileNote.Text=guest?"Sign in to sync your activity, or continue using this PC offline.":"Signing out switches to local tracking. Sync resumes when you sign back in.";
         AccountMessage.Text="";Email.Clear();
-        ServerInfo.Text=user?.url??server;
-        Url.IsEnabled=Save.IsEnabled=guest;
-        ServerNote.Text=guest?"ScreenTracker uses the hosted server by default. Change this address only if you run your own server.":"Sign out before changing servers. Each server has its own accounts.";
         status="Waiting for upload";retry=DateTime.MinValue;
     }
     static async Task<JsonElement> Post(string url, object body)
@@ -298,7 +285,7 @@ public partial class Dashboard : Window
         Error.Text = ""; Panel.IsEnabled = false;
         try
         {
-            var url=ValidateServer(server); var email = Email.Text.Trim().ToLowerInvariant();
+            var url=server; var email = Email.Text.Trim().ToLowerInvariant();
             if(!System.Net.Mail.MailAddress.TryCreate(email,out _) || Password.Password.Length==0)throw new InvalidOperationException("Enter your email and password.");
             var data = await Post(url, new { action = ((Button)sender).Tag, email, password = Password.Password });
             var account = new Account(url, email, data.GetProperty("token").GetString()!, data.GetProperty("uid").GetInt32());
@@ -312,7 +299,7 @@ public partial class Dashboard : Window
             File.Move(FileAt("session.tmp"), FileAt("session"), true);
             db.Dispose(); db = next; user = account; ProfileView(); Today(this,new RoutedEventArgs()); ShowPage("Dashboard");
         }
-        catch (HttpRequestException) {Error.Text="Cannot reach the server. Check the address in Settings and make sure the server is running.";}
+        catch (HttpRequestException) {Error.Text="Could not connect to ScreenTracker. Check your internet connection and try again.";}
         catch (Exception x) { Error.Text = x.Message; }
         finally { Password.Clear(); Panel.IsEnabled = true; }
     }

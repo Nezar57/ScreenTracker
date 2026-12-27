@@ -92,14 +92,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final scroll = ScrollController();
 
-  final host = TextEditingController(text: endpoint);
   final email = TextEditingController();
   final password = TextEditingController();
   final hours = TextEditingController(text: '2');
   final minutes = TextEditingController(text: '00');
 
   Api api = const Api();
-  String serverUrl = endpoint;
   String signedEmail = '';
   String profile = '';
 
@@ -109,7 +107,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   String? fixed;
 
   bool busy = true;
-  bool checkingServer = false;
   bool obscure = true;
   bool offline = false;
   bool notify = false;
@@ -120,11 +117,18 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   String status = 'Waiting to connect';
   String authError = '';
   String accountMessage = '';
-  String savedServer = '';
-  String serverCheckMessage = '';
   String reminderResult = '';
   String alertMessage = '';
   String dismissedAlert = '';
+
+  bool editingLimit = false;
+  void editLimit(String key) {
+    setState(() {
+      selectApp(key);
+      editingLimit = true;
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
 
   String selectedApp = '';
   String loaded = '';
@@ -140,7 +144,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   String get period => '$day-$span';
   bool get signed => api.token.isNotEmpty;
   String get currentProfileKey =>
-      signed ? profile : scope(serverUrl, '__local__');
+      signed ? profile : scope(endpoint, '__local__');
 
   @override
   void initState() {
@@ -176,7 +180,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     timer?.cancel();
     push?.cancel();
     scroll.dispose();
-    for (final c in [host, email, password, hours, minutes]) {
+    for (final c in [email, password, hours, minutes]) {
       c.dispose();
     }
     super.dispose();
@@ -184,19 +188,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   Future<void> restore() async {
     try {
-      final savedUrl = await storage.read(key: 'server');
-      if (savedUrl != null && savedUrl.trim().isNotEmpty) {
-        serverUrl = savedUrl.trim();
-        host.text = serverUrl;
-      }
       final savedAuto = await storage.read(key: 'auto_refresh');
       if (savedAuto != null) autoRefresh = savedAuto != 'no';
 
       final rawSession = await storage.read(key: 'session');
       final session = jsonDecode(rawSession ?? 'null');
       if (session is List && session.length >= 3) {
-        serverUrl = session[0] as String;
-        host.text = serverUrl;
+        final serverUrl = session[0] as String;
         signedEmail = session[1] as String;
         email.text = signedEmail;
         api = Api(serverUrl, session[2] as String);
@@ -218,7 +216,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> setupProfile({required bool registerPush}) async {
     profile = signed
         ? scope(api.url, signedEmail)
-        : scope(serverUrl, '__local__');
+        : scope(endpoint, '__local__');
     rules = await readRules(profile);
     notify = await storage.read(key: 'enabled$profile') == 'yes';
     known
@@ -276,12 +274,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         password.clear();
         authError = '';
       }
-      if (next == AppPage.settings) {
-        savedServer = '';
-        serverCheckMessage = '';
-        host.text = signed ? api.url : serverUrl;
-      }
       if (next == AppPage.reminders) {
+        editingLimit = false;
         reminderResult = '';
       }
       if (next == AppPage.profile) {
@@ -319,7 +313,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
       if (action == 'login' || action == 'register') {
         FocusManager.instance.primaryFocus?.unfocus();
-        final address = validateServer(serverUrl);
+        const address = endpoint;
         final mail = email.text.trim().toLowerCase();
         if (mail.isEmpty || !mail.contains('@') || password.text.isEmpty) {
           throw 'Enter your email and password.';
@@ -338,8 +332,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         password.clear();
         signedEmail = mail;
         email.text = mail;
-        serverUrl = address;
-        host.text = address;
         api = next;
         try {
           await setupProfile(registerPush: true);
@@ -436,7 +428,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } catch (e) {
       final msg = e is String
           ? e
-          : 'Cannot reach the server. Check the address in Settings and your internet connection.';
+          : 'Could not connect to ScreenTracker. Check your internet connection and try again.';
       if (action == 'login' || action == 'register') {
         authError = msg;
       } else {
@@ -457,46 +449,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       alertMessage = '';
     } else if (msg != dismissedAlert) {
       alertMessage = msg;
-    }
-  }
-
-  Future<void> saveServerAddress() async {
-    if (signed) return;
-    try {
-      final validated = validateServer(host.text);
-      await storage.write(key: 'server', value: validated);
-      if (!mounted) return;
-      setState(() {
-        serverUrl = validated;
-        host.text = validated;
-        savedServer = 'Address saved. Sign in to connect.';
-        serverCheckMessage = '';
-      });
-      await setupProfile(registerPush: false);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => savedServer = e is String ? e : 'Invalid server address.');
-    }
-  }
-
-  Future<void> checkServerConnection() async {
-    if (checkingServer) return;
-    setState(() {
-      checkingServer = true;
-      serverCheckMessage = 'Checking server…';
-    });
-    try {
-      final target = signed ? api.url : validateServer(host.text);
-      final msg = await Api(target).ping();
-      if (!mounted) return;
-      setState(() => serverCheckMessage = msg);
-    } catch (e) {
-      if (!mounted) return;
-      setState(
-        () => serverCheckMessage = e is String ? e : 'Cannot reach the server. Check your internet connection and URL.',
-      );
-    } finally {
-      if (mounted) setState(() => checkingServer = false);
     }
   }
 
@@ -534,6 +486,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       );
       return;
     }
+    if (busy) return;
+    setState(() => busy = true);
     final next = {...rules};
     if (reset) {
       next.remove(selectedApp);
@@ -556,7 +510,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       setState(() {
         rules = next;
         selectApp(selectedApp);
-        reminderResult = 'Saved for this profile on this phone.';
+        editingLimit = false;
+        reminderResult = reset
+            ? 'App limit deleted. The default now applies.'
+            : 'Limit saved on this phone.';
         if (report != null && span == 1 && day == dateKey(DateTime.now())) {
           _updateAlertBanner(report!.apps);
         }
@@ -564,6 +521,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     } catch (_) {
       if (!mounted) return;
       setState(() => reminderResult = 'Could not save. Check local storage.');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -821,14 +780,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         key: 'known$currentProfileKey',
         value: jsonEncode(known.toList()),
       );
-      setState(() => selectApp(result));
+      if (mounted) editLimit(result);
     }
   }
 
   Future<void> chooseApp() async {
     var filter = '';
     final list = [
-      '',
       ...known.toList()..sort(
         (a, b) => label(a).toLowerCase().compareTo(label(b).toLowerCase()),
       ),
@@ -965,7 +923,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       ),
     );
     if (choice != null && mounted) {
-      setState(() => selectApp(choice));
+      editLimit(choice);
     }
   }
 
@@ -1363,7 +1321,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           if (!signed) ...[
             const SizedBox(height: 6),
             Text(
-              'Connect to your ScreenTracker account to view PC app totals from the hosted server.',
+              'Connect to your ScreenTracker account to view PC app totals.',
               style: TextStyle(fontSize: 15, color: p.ink),
             ),
             const SizedBox(height: 14),
@@ -1395,8 +1353,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () {
-                  selectApp(row.key);
                   showPage(AppPage.reminders);
+                  editLimit(row.key);
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1469,8 +1427,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   List<Widget> _buildReminders() {
     final p = context.palette;
     final key = selectedApp;
-    final limit = rules[key] ?? rules[''] ?? 120;
-    final customized = key.isNotEmpty && rules.containsKey(key);
     final customEntries = rules.entries.where((e) => e.key.isNotEmpty).toList()
       ..sort(
         (a, b) =>
@@ -1478,6 +1434,171 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       );
 
     return [
+      DesktopCard(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Default time limit', style: _headingStyle),
+                    const SizedBox(height: 6),
+                    Text(
+                      limitText(rules[''] ?? 120),
+                      style: TextStyle(
+                        color: p.accent,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TintedBtn(
+                text: 'Edit',
+                onPressed: busy ? null : () => editLimit(''),
+              ),
+            ],
+          ),
+        ],
+      ),
+      if (editingLimit)
+        DesktopCard(
+          children: [
+            Text(
+              key.isEmpty ? 'Edit default limit' : label(key),
+              style: _headingStyle,
+            ),
+            const SizedBox(height: 14),
+            DesktopCheckbox(
+              value: enabled,
+              label: 'Notify me after',
+              onChanged: busy ? null : (v) => setState(() => enabled = v),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                TimeField(
+                  controller: hours,
+                  enabled: enabled && !busy,
+                  semanticLabel: 'Hours',
+                ),
+                Text('hours', style: TextStyle(fontSize: 16, color: p.ink)),
+                const SizedBox(width: 8),
+                TimeField(
+                  controller: minutes,
+                  enabled: enabled && !busy,
+                  semanticLabel: 'Minutes',
+                ),
+                Text('minutes', style: TextStyle(fontSize: 16, color: p.ink)),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                PrimaryBtn(
+                  label: 'Save reminder',
+                  onPressed: busy ? null : () => saveLimit(),
+                ),
+                TintedBtn(
+                  text: 'Cancel',
+                  onPressed: busy
+                      ? null
+                      : () => setState(() {
+                          editingLimit = false;
+                          reminderResult = '';
+                        }),
+                ),
+              ],
+            ),
+            if (reminderResult.isNotEmpty) _note(reminderResult),
+          ],
+        ),
+      DesktopCard(
+        children: [
+          Text('App limits', style: _headingStyle),
+          _note(
+            'Deleting a limit restores the default for that app. Your usage history stays intact.',
+          ),
+          if (!editingLimit && reminderResult.isNotEmpty) _note(reminderResult),
+          if (customEntries.isEmpty) _note('No custom limits yet.'),
+          for (final e in customEntries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      AppBadge(
+                        appKey: e.key,
+                        color: baseAppColor(e.key),
+                        size: 28,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          label(e.key),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 17,
+                            color: p.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        limitText(e.value),
+                        style: TextStyle(fontSize: 16, color: p.accent),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        TintedBtn(
+                          text: 'Edit',
+                          onPressed: busy ? null : () => editLimit(e.key),
+                        ),
+                        TintedBtn(
+                          text: 'Delete',
+                          neutral: true,
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  selectApp(e.key);
+                                  saveLimit(reset: true);
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (known.isNotEmpty)
+                PrimaryBtn(
+                  label: 'Choose application',
+                  onPressed: busy ? null : chooseApp,
+                ),
+              TintedBtn(text: 'Add app', onPressed: busy ? null : addCustomApp),
+            ],
+          ),
+        ],
+      ),
       // Phone Notifications Card
       DesktopCard(
         children: [
@@ -1499,154 +1620,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           ),
         ],
       ),
-
-      // Daily limits Card (matching desktop Dashboard.xaml lines 158-195)
-      DesktopCard(
-        children: [
-          Text('Daily limits', style: _headingStyle),
-          _note(
-            'Time adds up across sessions and resets at midnight. Each profile has its own local limits on this phone.',
-          ),
-          Text('Application', style: TextStyle(fontSize: 16, color: p.ink)),
-          const SizedBox(height: 6),
-          TintedBtn(
-            onPressed: busy ? null : chooseApp,
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    key.isEmpty ? 'Default for all apps' : label(key),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: p.accent,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Icon(Icons.expand_more, color: p.accent),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  known.isEmpty
-                      ? 'Sign in or add an app manually.'
-                      : '${known.length} ${known.length == 1 ? 'app' : 'apps'} available',
-                  style: TextStyle(fontSize: 14, color: p.muted),
-                ),
-              ),
-              TintedBtn(onPressed: busy ? null : addCustomApp, text: 'Add app'),
-            ],
-          ),
-          _note(
-            key.isEmpty
-                ? 'Current default · ${limitText(limit)}. Choose an app above to set its own reminder.'
-                : '$key · ${customized ? 'Custom reminder' : 'Using default'} · ${limitText(limit)}',
-          ),
-          DesktopCheckbox(
-            value: enabled,
-            label: 'Notify me after',
-            onChanged: busy ? null : (v) => setState(() => enabled = v),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              TimeField(
-                controller: hours,
-                enabled: enabled && !busy,
-                semanticLabel: 'Hours',
-              ),
-              Text('hours', style: TextStyle(fontSize: 16, color: p.ink)),
-              const SizedBox(width: 8),
-              TimeField(
-                controller: minutes,
-                enabled: enabled && !busy,
-                semanticLabel: 'Minutes',
-              ),
-              Text('minutes', style: TextStyle(fontSize: 16, color: p.ink)),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              PrimaryBtn(
-                label: 'Save reminder',
-                onPressed: busy ? null : () => saveLimit(),
-              ),
-              if (customized)
-                TintedBtn(
-                  onPressed: busy ? null : () => saveLimit(reset: true),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 11,
-                  ),
-                  text: 'Use default',
-                ),
-            ],
-          ),
-          if (reminderResult.isNotEmpty) _note(reminderResult),
-        ],
-      ),
-
-      // Saved Custom Limits Summary
-      if (customEntries.isNotEmpty)
-        DesktopCard(
-          children: [
-            Text('Custom reminders', style: _headingStyle),
-            const SizedBox(height: 8),
-            for (final e in customEntries)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    AppBadge(
-                      appKey: e.key,
-                      color: baseAppColor(e.key),
-                      size: 28,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            label(e.key),
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: p.ink,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            limitText(e.value),
-                            style: TextStyle(fontSize: 13, color: p.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    TintedBtn(
-                      onPressed: () {
-                        setState(() => selectApp(e.key));
-                        if (scroll.hasClients) scroll.jumpTo(0);
-                      },
-                      text: 'Edit',
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
     ];
   }
 
@@ -1654,7 +1627,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final p = context.palette;
     final guest = !signed;
     final syncLine = guest
-        ? 'Sign in to fetch activity from the hosted server.'
+        ? 'Sign in to fetch activity.'
         : lastRefreshed == null
         ? status
         : '$status · Last checked ${formatClockTime(lastRefreshed!)}';
@@ -1666,7 +1639,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           _note(
             guest
                 ? 'Sign in to sync your activity, or create an account to use across Windows and Android.'
-                : 'Signing out disconnects this phone from your account. Your synced history stays safe on the server.',
+                : 'Signing out disconnects this phone from your account. Your synced history stays in your account.',
           ),
           const SizedBox(height: 6),
           if (guest)
@@ -1723,10 +1696,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             ),
           ),
           _note(syncLine),
-          Text(
-            signed ? api.url : serverUrl,
-            style: TextStyle(fontSize: 14, color: p.ink),
-          ),
           _note(
             'Reports combine all PCs signed in to your account. This app never tracks phone usage.',
           ),
@@ -1750,23 +1719,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 create ? 'Create your ScreenTracker account' : 'Welcome back',
                 style: _headingStyle,
               ),
-              _note('Account server  ·  $serverUrl'),
-              if (serverUrl != endpoint)
-                TintedBtn(
-                  neutral: true,
-                  text: 'Use the ScreenTracker server',
-                  onPressed: busy
-                      ? null
-                      : () {
-                          password.clear();
-                          host.text = endpoint;
-                          setState(() {
-                            serverUrl = endpoint;
-                            authError = '';
-                          });
-                          saveServerAddress();
-                        },
-                ),
               const SizedBox(height: 6),
               Text(
                 'Email address',
@@ -1834,12 +1786,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     ? 'Already have an account? Sign in'
                     : 'New to ScreenTracker? Create account',
               ),
-              const SizedBox(height: 4),
-              TintedBtn(
-                neutral: true,
-                onPressed: busy ? null : () => showPage(AppPage.settings),
-                text: 'Change server in Settings',
-              ),
             ],
           ),
         ),
@@ -1849,7 +1795,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   List<Widget> _buildSettings() {
     final p = context.palette;
-    final guest = !signed;
 
     return [
       DesktopCard(
@@ -1903,78 +1848,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           ),
         ],
       ),
-      DesktopCard(
-        children: [
-          Text('Account server', style: _headingStyle),
-          _note(
-            guest
-                ? 'ScreenTracker uses the hosted server by default. Change this address only if you run your own server.'
-                : 'Sign out before changing servers. Each server has its own accounts.',
-          ),
-          Text('API address', style: TextStyle(fontSize: 16, color: p.ink)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: host,
-            enabled: guest && !busy,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(hintText: endpoint),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              PrimaryBtn(
-                label: 'Save address',
-                onPressed: guest && !busy ? saveServerAddress : null,
-              ),
-              TintedBtn(
-                text: 'Check connection',
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 11,
-                ),
-                onPressed: checkingServer ? null : checkServerConnection,
-              ),
-              if (guest)
-                TintedBtn(
-                  text: 'Use default',
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 11,
-                  ),
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                          host.text = endpoint;
-                          savedServer = '';
-                        }),
-                ),
-            ],
-          ),
-          if (savedServer.isNotEmpty) _note(savedServer),
-          if (serverCheckMessage.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                serverCheckMessage,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: serverCheckMessage.startsWith('Connected')
-                      ? p.accent
-                      : p.warning,
-                ),
-              ),
-            ),
-        ],
-      ),
     ];
   }
 
   List<Widget> _buildAbout() {
-    final p = context.palette;
-
     return [
       DesktopCard(
         color: AppPalette.heroBg,
@@ -2023,29 +1900,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           const SizedBox(height: 8),
           Text('Data and privacy', style: _headingStyle),
           _note(
-            'ScreenTracker stores app names, dates and durations on your account server. It does not record window titles, keystrokes or screenshots. Windows sends usage and a device identifier about every 30 seconds. This mobile app reads those totals and never tracks phone usage.',
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Connected server',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: p.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
-              color: p.canvas,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: p.inputBorder),
-            ),
-            child: SelectableText(
-              signed ? api.url : serverUrl,
-              style: TextStyle(fontSize: 14, color: p.ink),
-            ),
+            'ScreenTracker stores app names, dates and durations in your account. It does not record window titles, keystrokes or screenshots. Windows sends usage and a device identifier about every 30 seconds. This mobile app reads those totals and never tracks phone usage.',
           ),
         ],
       ),

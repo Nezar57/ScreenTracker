@@ -7,7 +7,7 @@ try {
     $payload = Join-Path $PWD ("dist\payload-" + [guid]::NewGuid().ToString('N'))
     $options = @()
     if ($Offline) { $options += '--no-restore' }
-    dotnet publish desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:Version=1.2.0 -o $payload @options
+    dotnet publish desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:Version=1.2.2 -o $payload @options
     if ($LASTEXITCODE) { throw 'Publishing failed.' }
     foreach ($file in 'ScreenTracker.exe','coreclr.dll','PresentationFramework.dll','e_sqlite3.dll','hostfxr.dll') {
         if (!(Test-Path "$payload\$file")) { throw "Missing $file" }

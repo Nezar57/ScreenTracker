@@ -9,7 +9,7 @@ class Test
  [STAThread] static void Main(string[] args){
  var app=new Application();
  var folder=Directory.CreateTempSubdirectory().FullName;
- var w=new Dashboard(folder){ShowInTaskbar=false,ShowActivated=false,Opacity=0};
+ var w=new Dashboard(folder,args[0]){ShowInTaskbar=false,ShowActivated=false,Opacity=0};
  T Find<T>(string key)=>(T)w.FindName(key);
  void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
  void Nav(string page)=>Click(Find<StackPanel>("Navigation").Children.Cast<Button>().Single(b=>(string)b.Tag==page));
@@ -79,17 +79,28 @@ class Test
  if(Find<TextBlock>("SelectedName").Text!="File Explorer")throw new Exception("Selection failed");
  Find<TextBox>("Minutes").Text="15";
  Click(Find<Button>("SaveReminder"));
- if(!Find<TextBlock>("RuleInfo").Text.Contains("Custom"))throw new Exception("Override failed");
  Nav("Dashboard");Nav("Break reminders");
+ var rows=Find<StackPanel>("LimitRows");
+ var row=(DockPanel)rows.Children[0];
+ Click(row.Children.OfType<Button>().Single(b=>b.Content.ToString()=="Edit"));
+ if(Find<TextBox>("Minutes").Text!="15")throw new Exception("Saved limit missing");
+ Find<TextBox>("Minutes").Text="25";
+ Click(Find<Button>("SaveReminder"));
+ Click(Find<Button>("EditDefault"));
  if(Find<TextBox>("Minutes").Text!="00")throw new Exception("Default changed");
  Find<TextBox>("Hours").Text="1";
  Click(Find<Button>("SaveReminder"));
  Nav("Dashboard");Nav("Break reminders");
- if(Find<TextBox>("Hours").Text!="1")throw new Exception("Reminder failed");
- if(Find<Button>("ResetReminder").IsVisible)throw new Exception("Unexpected default reset");
- Console.WriteLine("PASS reminder controls");
+ if(Find<TextBlock>("DefaultDuration").Text!="1 h")throw new Exception("Default reminder failed");
+ row=(DockPanel)rows.Children[0];
+ Click(row.Children.OfType<Button>().Single(b=>b.Content.ToString()=="Edit"));
+ if(Find<TextBox>("Minutes").Text!="25")throw new Exception("Edit failed");
+ Click(row.Children.OfType<Button>().Single(b=>b.Content.ToString()=="Delete"));
+ Nav("Dashboard");Nav("Break reminders");
+ if(rows.Children[0] is DockPanel)throw new Exception("Delete failed");
+ Console.WriteLine("PASS saved limit list, editing, default and deletion");
  Nav("Settings");Check("Settings");
- Find<TextBox>("Url").Text=args[0];Click(Find<Button>("Save"));
+ if(w.FindName("Url")!=null||w.FindName("Endpoint")!=null||w.FindName("ServerInfo")!=null)throw new Exception("Server controls still visible");
  Nav("About");Check("About");await Task.Delay(2300);
  Nav("Dashboard");if(Find<TextBlock>("Total").Text==initial)throw new Exception("Tracking stopped");
  if(Find<Grid>("Breakdown").Children.Count==0 || Find<Grid>("Breakdown").Children.Count!=Find<WrapPanel>("Legend").Children.Count)throw new Exception("Breakdown failed");
@@ -99,6 +110,8 @@ class Test
  Click(Find<Button>("Alternative"));Check("Create account");
  await Submit();Check("Dashboard");
  Nav("Profile");Check("Profile");
+ foreach(var control in new[]{"Status","SyncInfo"})
+   if(Find<TextBlock>(control).Text.Contains("pending",StringComparison.OrdinalIgnoreCase))throw new Exception("Pending count displayed");
  if(!Find<Button>("Logout").IsVisible)throw new Exception("Missing sign out");
  Click(Find<Button>("Logout"));Nav("Dashboard");
  Click(Find<Button>("AccountButton"));await Submit();Check("Dashboard");

@@ -5,10 +5,50 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
 
 public partial class Dashboard
 {
     bool dark;
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var source = (HwndSource)PresentationSource.FromVisual(this);
+        source.AddHook(TitleBarMessage);
+        ApplyTitleBar();
+    }
+
+    IntPtr TitleBarMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // Reapply after Windows has processed activation or a system theme change.
+        if (message is 0x0086 or 0x031A or 0x001A)
+            Dispatcher.InvokeAsync(ApplyTitleBar);
+        return IntPtr.Zero;
+    }
+
+    void ApplyTitleBar()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !OperatingSystem.IsWindowsVersionAtLeast(10,0,17763)) return;
+        void Set(int attribute, int value) => DwmSetWindowAttribute(hwnd,attribute,ref value,sizeof(int));
+        int ColorRef(string key)
+        {
+            if (SystemParameters.HighContrast) return -1;
+            var c = ((SolidColorBrush)Resources[key]).Color;
+            return c.R | (c.G << 8) | (c.B << 16);
+        }
+        Set(OperatingSystem.IsWindowsVersionAtLeast(10,0,18985) ? 20 : 19,
+            dark && !SystemParameters.HighContrast ? 1 : 0);
+        if (OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
+        {
+            Set(35, ColorRef("CanvasColor"));
+            Set(36, ColorRef("Ink"));
+        }
+    }
     static Brush Paint(string hex)
     {
         var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
@@ -38,6 +78,7 @@ public partial class Dashboard
         Resources["Accent"]=Paint(night?"#93E5CD":"#145447");
         Resources["Tint"]=Paint(night?"#244A43":"#DDF1E9");
         Resources["Warning"]=Paint(night?"#FFADA4":"#AC382A");
+        ApplyTitleBar();
     }
     static string Label(string app) => app.ToLowerInvariant() switch
     {

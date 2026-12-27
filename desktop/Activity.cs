@@ -86,6 +86,7 @@ sealed class Store : IDisposable
     Dictionary<string,int> today = new(StringComparer.OrdinalIgnoreCase);
     string? currentDay;
     public int Limit(string app)=>limits.GetValueOrDefault(app,limits.GetValueOrDefault("",120));
+    public IEnumerable<KeyValuePair<string,int>> Overrides => limits.Where(pair=>pair.Key.Length>0);
     public bool Customized(string app)=>limits.ContainsKey(app);
     public void SetLimit(string app,int? minutes)
     {

@@ -1,3 +1,5 @@
+import 'package:screentracker/reminders.dart' show scope, readRules;
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -90,7 +92,10 @@ void main() {
   testWidgets('all desktop pages are reachable and server is preconfigured', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({});
+    final profile = scope(endpoint, '__local__');
+    FlutterSecureStorage.setMockInitialValues({
+      'rules$profile': jsonEncode({'': 120, 'code': 45}),
+    });
     tester.view.physicalSize = const Size(1100, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -119,34 +124,51 @@ void main() {
     // Navigate to Break reminders
     await tester.tap(find.text('Break reminders').first);
     await tester.pumpAndSettle();
-    expect(find.text('Daily limits'), findsOneWidget);
+    expect(find.text('Default time limit'), findsOneWidget);
+    expect(find.text('45 min'), findsOneWidget);
+    await tester.tap(find.text('Edit').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '30');
+    await tester.tap(find.text('Save reminder'));
+    await tester.pumpAndSettle();
+    expect((await readRules(profile))['code'], 30);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(await readRules(profile), {'': 120});
+    expect(find.text('No custom limits yet.'), findsOneWidget);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
     expect(find.text('Notify me after'), findsOneWidget);
     expect(find.text('Save reminder'), findsOneWidget);
 
-    // Navigate to Settings and verify hosted server address is preconfigured
+    // Navigate to Settings and verify server controls are hidden
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Account server'), findsOneWidget);
-    expect(find.text(endpoint), findsWidgets);
-    expect(find.text('Check connection'), findsOneWidget);
+    expect(find.text('Account server'), findsNothing);
+    expect(find.text(endpoint), findsNothing);
+    expect(find.text('Check connection'), findsNothing);
 
     // Navigate to About
     await tester.tap(find.text('About'));
     await tester.pumpAndSettle();
     expect(find.text('How time is counted'), findsOneWidget);
     expect(find.text('Data and privacy'), findsOneWidget);
+    expect(find.textContaining(endpoint), findsNothing);
 
     // Navigate to Profile -> Sign in -> Create account
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
     expect(find.text('Local profile'), findsWidgets);
     expect(find.text('This device'), findsOneWidget);
+    expect(find.textContaining(endpoint), findsNothing);
     await tester.tap(find.text('Sign in').last);
     await tester.pumpAndSettle();
     expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.textContaining(endpoint), findsNothing);
     await tester.tap(find.text('New to ScreenTracker? Create account'));
     await tester.pumpAndSettle();
     expect(find.text('Create your ScreenTracker account'), findsOneWidget);
+    expect(find.textContaining(endpoint), findsNothing);
   });
 
   testWidgets('narrow phone layout opens navigation drawer', (tester) async {

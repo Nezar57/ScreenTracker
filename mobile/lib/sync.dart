@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 const endpoint = 'https://nextsteppt.online/screentracker/index.php';
-const appVersion = '1.2.0';
+const appVersion = '1.2.2';
 
 String dateKey(DateTime d) => d.toIso8601String().split('T').first;
 
@@ -93,7 +93,7 @@ String validateServer(String value) {
       uri.userInfo.isNotEmpty ||
       uri.hasFragment ||
       uri.scheme != 'https') {
-    throw 'Enter a valid HTTPS server address.';
+    throw 'Could not connect securely. Sign out and sign in again.';
   }
   return uri.toString();
 }
@@ -112,7 +112,7 @@ class Api {
     final uri = Uri.parse(normalized);
     final request = http.Request('POST', uri)
       ..followRedirects = false
-      ..headers['User-Agent'] = 'ScreenTracker/1.2.0 (Android)'
+      ..headers['User-Agent'] = 'ScreenTracker/1.2.2 (Android)'
       ..headers['Accept'] = 'application/json'
       ..headers['Content-Type'] = 'application/json'
       ..body = jsonEncode({'action': action, 'token': token, ...fields});
@@ -125,39 +125,13 @@ class Api {
     try {
       result = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
     } on FormatException {
-      throw 'Unexpected server response (HTTP ${response.statusCode}). Check the server address in Settings.';
+      throw 'Unexpected server response (HTTP ${response.statusCode}). Please try again later.';
     }
     if (result['error'] is String) throw result['error'] as String;
     if (response.statusCode != 200) {
       throw 'Server unavailable. Please try again.';
     }
     return result;
-  }
-
-  /// Checks whether the configured endpoint is reachable and speaking JSON.
-  /// Returns a short human-readable status or throws a message on failure.
-  Future<String> ping() async {
-    final normalized = validateServer(url);
-    final uri = Uri.parse(normalized);
-    final request = http.Request('POST', uri)
-      ..followRedirects = false
-      ..headers['User-Agent'] = 'ScreenTracker/1.2.0 (Android)'
-      ..headers['Accept'] = 'application/json'
-      ..headers['Content-Type'] = 'application/json'
-      ..body = '{}';
-    final response = await request
-        .send()
-        .then(http.Response.fromStream)
-        .timeout(const Duration(seconds: 12));
-    if (response.statusCode == 401 ||
-        response.statusCode == 400 ||
-        response.statusCode == 200) {
-      try {
-        final body = jsonDecode(utf8.decode(response.bodyBytes));
-        if (body is Map) return 'Connected · ScreenTracker server is online.';
-      } catch (_) {}
-    }
-    throw 'Unexpected response (HTTP ${response.statusCode}) from server.';
   }
 
   Future<Api> signIn(
